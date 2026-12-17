@@ -15,6 +15,7 @@ from datetime import datetime
 ROOT = os.path.dirname(os.path.abspath(__file__))
 TOPICS = os.path.join(ROOT, "topics.txt")
 HISTORY = os.path.join(ROOT, "history.txt")
+ERROR_LOG = os.path.join(ROOT, "error.log")
 FONTS = os.path.join(ROOT, "resource", "fonts")
 VOICE = "hi-IN-MadhurNeural-Male"
 MODEL = "gemini-3.5-flash"
@@ -104,7 +105,20 @@ def refill_topics(count=30):
 def run_cli(task_id, extra):
     command = [sys.executable, os.path.join(ROOT, "cli.py"), "--task-id", task_id,
                "--voice-name", VOICE, "--video-language", "hi-IN"] + extra
-    subprocess.run(command, cwd=ROOT, check=True)
+    # Show the output live and keep it, so a failure can report its real reason.
+    lines = []
+    with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          env={**os.environ, "PYTHONUTF8": "1"},
+                          encoding="utf-8", errors="replace") as process:
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            lines.append(line)
+    if process.returncode:
+        with open(ERROR_LOG, "w", encoding="utf-8") as f:
+            f.write("".join(lines[-200:]))
+        errors = [x.strip() for x in lines if "ERROR" in x or "Error" in x]
+        reason = errors[-1] if errors else (lines[-1].strip() if lines else "no output")
+        raise RuntimeError(f"Video step fail: {reason[:300]} (poora error: error.log)")
 
 
 def task_path(task_id, name=""):

@@ -49,3 +49,4 @@ htmlcov/
 
 # automation
 /history.txt
+/error.log
