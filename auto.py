@@ -69,7 +69,7 @@ def setup():
 
 
 def used_topics():
-    return [line.split("\t")[2] for line in read_lines(HISTORY) if line.count("\t") >= 2]
+    return [line.split("\t")[-1] for line in read_lines(HISTORY) if "\t" in line]
 
 
 def refill_topics(count=30):
