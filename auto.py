@@ -1,4 +1,4 @@
-"""CGIconic automation: topic -> Hinglish script -> video -> Hindi captions -> YouTube.
+"""CGIconic automation: topic -> Hinglish script -> video -> Hindi captions -> YouTube + Instagram.
 
 Setup (once):  python auto.py --setup
 Make one:      python auto.py
@@ -64,6 +64,7 @@ def setup():
     # auto.py uploads only after captions are added, so the built-in upload stays off.
     app["upload_post_auto_upload"] = False
     app.setdefault("auto_youtube_privacy", "private")
+    app.setdefault("auto_platforms", ["youtube", "instagram"])
     config.save_config()
     print("Setup save ho gaya.")
 
@@ -166,8 +167,11 @@ def upload(video, topic, script):
     from app.services.upload_post import upload_post_service
 
     title = f"{topic[:90]} #Shorts"
+    # Upload-Post uses the main title as the Instagram caption.
+    caption = f"{topic}\n\n#Reels #Hindi #AI #TechTips #CGIconic"
+    platforms = config.app.get("auto_platforms", ["youtube", "instagram"])
     return upload_post_service.upload_video(
-        video, title, platforms=["youtube"],
+        video, caption, platforms=platforms,
         youtube_extra={
             "youtube_title": title,
             "youtube_description": f"{script}\n\n#Shorts",
