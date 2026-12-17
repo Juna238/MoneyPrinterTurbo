@@ -14,3 +14,8 @@
 *.otf binary
 *.woff binary
 *.woff2 binary
+
+# keep Windows line endings in ZIP downloads
+/SETUP.bat -text
+/RUN.bat -text
+/SCHEDULE.bat -text
