@@ -1,4 +1,4 @@
-"""CGIconic automation: topic -> Hinglish script -> video -> Hindi captions -> YouTube + Instagram.
+"""GyaanByte automation: topic -> Hinglish script -> video -> Hindi captions -> YouTube + Instagram.
 
 Setup (once):  python auto.py --setup
 Make one:      python auto.py
@@ -168,7 +168,7 @@ def upload(video, topic, script):
 
     title = f"{topic[:90]} #Shorts"
     # Upload-Post uses the main title as the Instagram caption.
-    caption = f"{topic}\n\n#Reels #Hindi #AI #TechTips #CGIconic"
+    caption = f"{topic}\n\n#Reels #Hindi #AI #TechTips #GyaanByte"
     platforms = config.app.get("auto_platforms", ["youtube", "instagram"])
     return upload_post_service.upload_video(
         video, caption, platforms=platforms,
@@ -176,7 +176,7 @@ def upload(video, topic, script):
             "youtube_title": title,
             "youtube_description": f"{script}\n\n#Shorts",
             "privacyStatus": config.app.get("auto_youtube_privacy", "private"),
-            "tags": ["Shorts", "Hindi", "CGIconic"],
+            "tags": ["Shorts", "Hindi", "GyaanByte"],
         },
     )
 
