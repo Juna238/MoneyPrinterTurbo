@@ -68,6 +68,38 @@ def setup():
     print("Setup save ho gaya.")
 
 
+def used_topics():
+    return [line.split("\t")[2] for line in read_lines(HISTORY) if line.count("\t") >= 2]
+
+
+def refill_topics(count=30):
+    """Ask Gemini for new evergreen topics, skipping ones already used."""
+    from app.services.llm import _generate_response
+
+    used = used_topics()
+    prompt = (
+        f"Give {count} new YouTube Shorts topics in Hindi (Devanagari), keeping common "
+        "tech words in English. Subjects: technology, AI, smartphone tips, online safety, "
+        "study and daily-life knowledge. Evergreen only: no news, people, politics, "
+        "medical or money advice. One topic per line, nothing else.\n"
+        "Do not repeat these:\n" + "\n".join(used[-300:])
+    )
+    reply = _generate_response(prompt)
+    if not isinstance(reply, str) or reply.startswith("Error:"):
+        raise RuntimeError(f"Naye topics nahi bane: {reply}")
+    topics = []
+    for line in reply.splitlines():
+        topic = line.strip().lstrip("0123456789.)-*• ").strip()
+        # Require Hindi text so headings or chatter from the model are dropped.
+        hindi = any("\u0900" <= ch <= "\u097f" for ch in topic)
+        if hindi and len(topic) <= 90 and topic not in used and topic not in topics:
+            topics.append(topic)
+    if not topics:
+        raise RuntimeError("Naye topics nahi bane")
+    write_lines(TOPICS, topics)
+    return topics
+
+
 def run_cli(task_id, extra):
     command = [sys.executable, os.path.join(ROOT, "cli.py"), "--task-id", task_id,
                "--voice-name", VOICE, "--video-language", "hi-IN"] + extra
@@ -152,8 +184,12 @@ def main():
         return 0
     topics = read_lines(TOPICS)
     if not topics:
-        print("topics.txt khali hai. Naye topics likho.")
-        return 1
+        try:
+            topics = refill_topics()
+        except Exception as exc:
+            log_history("-", f"TOPICS_FAILED: {exc}")
+            print(exc)
+            return 1
     topic = topics[0]
     try:
         video, script = make_video(topic)
