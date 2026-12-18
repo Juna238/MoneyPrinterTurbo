@@ -148,6 +148,29 @@ KNOWN_ERRORS = [
 ]
 
 
+def explain_upload_error(text):
+    """Turn Upload-Post's 'server said' reason into a plain action."""
+    low = str(text).lower()
+    hints = [
+        (("not connected", "no account", "no linked", "connect"),
+         "YouTube/Instagram us profile se connect nahi hai. Upload-Post > profile > Connect karo."),
+        (("profile", "user not found", "no such user"),
+         "Profile name galat hai. Upload-Post par jo profile naam hai wahi SETUP.bat mein likho (capital letters bhi)."),
+        (("instagram", "business", "creator", "professional"),
+         "Instagram account Creator ya Business hona chahiye. Settings > Account type se badlo."),
+        (("limit", "quota", "plan", "upgrade"),
+         "Upload-Post ki free limit khatam. Agle mahine tak ruko ya plan dekho."),
+        (("title", "too long", "caption"),
+         "Title ya caption mein dikkat. Chhota topic rakho."),
+        (("unauthorized", "invalid api", "apikey", "api key"),
+         "Upload-Post API key galat hai. SETUP.bat se dobara daalo."),
+    ]
+    for patterns, advice in hints:
+        if any(p in low for p in patterns):
+            return advice
+    return "Server ka jawab upar 'server said' ke baad likha hai. Wo bhej do."
+
+
 def diagnose(text):
     """Return (retryable, advice) for an error text."""
     low = str(text).lower()
@@ -412,6 +435,7 @@ def main():
         result = {"success": False, "error": f"{exc} | KYA KARNA HAI: {diagnose(exc)[1]}"}
     if not result.get("success"):
         # Unclear upload results are never retried automatically: that could post twice.
+        print("Upload fail:", explain_upload_error(result.get("error")))
         print("Upload fail. Video file safe hai, dobara upload ke liye UPLOAD_AGAIN.bat chalao.")
     status = "UPLOADED" if result.get("success") else f"UPLOAD_FAILED: {result.get('error')}"
     log_history(topic, f"{status}\t{video}")

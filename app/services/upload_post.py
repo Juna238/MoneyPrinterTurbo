@@ -333,6 +333,10 @@ class UploadPostService:
                 e.response is not None and e.response.status_code >= 500
             )
             error = str(e)
+            # Upload-Post explains a 4xx in the response body; keep that reason.
+            body = getattr(getattr(e, "response", None), "text", "") or ""
+            if body.strip():
+                error += f" | server said: {body.strip()[:400]}"
             if uncertain_outcome:
                 error += (
                     "; upload outcome is unconfirmed; "
