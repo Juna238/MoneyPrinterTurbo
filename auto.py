@@ -16,6 +16,12 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 TOPICS = os.path.join(ROOT, "topics.txt")
 HISTORY = os.path.join(ROOT, "history.txt")
 ERROR_LOG = os.path.join(ROOT, "error.log")
+# Fallback order. Optional keys go in config.toml (SETUP.bat asks for them).
+# Gemini free-tier quota is per model, so a second Gemini model is tried first.
+GEMINI_MODELS = ["gemini-3.5-flash", "gemini-3.1-flash-lite"]
+LLM_FALLBACKS = ["groq", "openrouter"]   # keys: groq_api_key, openrouter_api_key
+VIDEO_SOURCES = ["pixabay", "coverr"]    # keys: pixabay_api_keys (many), coverr_api_keys
+STATE = {"video_source": "pixabay"}
 FONTS = os.path.join(ROOT, "resource", "fonts")
 VOICE = "hi-IN-MadhurNeural-Male"
 MODEL = "gemini-3.5-flash"
@@ -56,7 +62,13 @@ def setup():
     app["gemini_model_name"] = MODEL
     app["gemini_api_key"] = ask("Gemini API key", app.get("gemini_api_key", ""))
     keys = app.get("pixabay_api_keys") or [""]
-    app["pixabay_api_keys"] = [ask("Pixabay API key", keys[0])]
+    typed = ask("Pixabay API key (kai ho to comma se alag karo)", ",".join(keys))
+    app["pixabay_api_keys"] = [k.strip() for k in typed.split(",") if k.strip()]
+    print("Neeche ke 3 optional hain (backup ke liye). Nahi hai to bas Enter dabao.")
+    app["groq_api_key"] = ask("Groq API key (backup script AI, free)", app.get("groq_api_key", ""))
+    app["openrouter_api_key"] = ask("OpenRouter API key (2nd backup, free models)", app.get("openrouter_api_key", ""))
+    coverr = ask("Coverr API key (backup clips, free)", ",".join(app.get("coverr_api_keys") or []))
+    app["coverr_api_keys"] = [k.strip() for k in coverr.split(",") if k.strip()]
     app["video_source"] = "pixabay"
     app["subtitle_provider"] = "edge"
     app["upload_post_api_key"] = ask("Upload-Post API key", app.get("upload_post_api_key", ""))
@@ -87,6 +99,12 @@ def refill_topics(count=30):
         "Do not repeat these:\n" + "\n".join(used[-300:])
     )
     reply = _generate_response(prompt)
+    for _ in range(4):
+        if isinstance(reply, str) and not reply.startswith("Error:"):
+            break
+        if not switch_to_fallback(reply):
+            break
+        reply = _generate_response(prompt)
     if not isinstance(reply, str) or reply.startswith("Error:"):
         raise RuntimeError(f"Naye topics nahi bane: {reply}")
     topics = []
@@ -149,12 +167,58 @@ def free_disk_space():
             shutil.rmtree(name, ignore_errors=True)
 
 
+def _clean_list(value):
+    items = value if isinstance(value, list) else [value]
+    return [str(x).strip() for x in items if str(x or "").strip()]
+
+
+def reset_to_primary():
+    """Every run starts again from the main providers, so quotas that reset are used."""
+    from app.config import config
+
+    config.app["llm_provider"] = "gemini"
+    config.app["gemini_model_name"] = GEMINI_MODELS[0]
+    STATE["video_source"] = VIDEO_SOURCES[0]
+    config.save_config()
+
+
+def switch_to_fallback(error_text):
+    """Move to the next provider after a quota or key failure. Returns a message or ""."""
+    from app.config import config
+
+    low = str(error_text).lower()
+    app = config.app
+    if "pixabay" in low or "coverr" in low or "material" in low or "no videos" in low:
+        for source in VIDEO_SOURCES[VIDEO_SOURCES.index(STATE["video_source"]) + 1:]:
+            if _clean_list(app.get(f"{source}_api_keys")):
+                STATE["video_source"] = source
+                return f"Clips ka source badal kar {source} kiya."
+        return ""
+    # Otherwise treat it as a text-model problem.
+    current = app.get("llm_provider", "gemini")
+    if current == "gemini":
+        later = GEMINI_MODELS[GEMINI_MODELS.index(app.get("gemini_model_name", GEMINI_MODELS[0])) + 1:]
+        if later:
+            app["gemini_model_name"] = later[0]
+            config.save_config()
+            return f"Gemini ka dusra model {later[0]} try kiya."
+        order = LLM_FALLBACKS
+    else:
+        order = LLM_FALLBACKS[LLM_FALLBACKS.index(current) + 1:] if current in LLM_FALLBACKS else []
+    for provider in order:
+        if _clean_list(app.get(f"{provider}_api_key")):
+            app["llm_provider"] = provider
+            config.save_config()
+            return f"Script ke liye {provider} par switch kiya."
+    return ""
+
+
 def with_retries(topic, attempts=3):
     """Run make_video; retry only for errors that can fix themselves."""
     import time
 
     last = None
-    for number in range(1, attempts + 1):
+    for number in range(1, attempts + 3):
         try:
             return make_video(topic)
         except Exception as exc:
@@ -163,8 +227,17 @@ def with_retries(topic, attempts=3):
             print(f"\n[Try {number}/{attempts}] {exc}\n-> {advice}")
             if "no space" in str(exc).lower():
                 free_disk_space()
-            if not retryable or number == attempts:
+            switched = ""
+            if any(k in str(exc).lower() for k in
+                   ("429", "quota", "resource_exhausted", "rate limit", "api key", "api_key",
+                    "permission_denied", "pixabay", "no videos", "materials")):
+                switched = switch_to_fallback(exc)
+                if switched:
+                    print("->", switched)
+            if (not retryable and not switched) or number == attempts + 2:
                 break
+            if switched:
+                continue
             wait = 60 * number
             print(f"{wait} second ruk kar dobara try...")
             time.sleep(wait)
@@ -234,7 +307,7 @@ def make_video(topic):
         raise RuntimeError("Script ya captions nahi bane")
     # Step 2: same script and voice, video without the app's captions.
     run_cli(final, ["--video-subject", topic, "--video-script", script,
-                    "--video-source", "pixabay", "--video-aspect", "9:16",
+                    "--video-source", STATE["video_source"], "--video-aspect", "9:16",
                     "--bgm-type", "none", "--no-subtitle-enabled"])
     videos = glob.glob(task_path(final, "final-*.mp4"))
     if not videos:
@@ -311,6 +384,7 @@ def main():
         return 0
     if not preflight():
         return 1
+    reset_to_primary()
     topics = read_lines(TOPICS)
     if not topics:
         try:
