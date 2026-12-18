@@ -102,6 +102,75 @@ def refill_topics(count=30):
     return topics
 
 
+# ---- Error diagnosis: (pattern, retryable, Hindi advice) -------------------
+# Patterns are matched case-insensitively against the error text, first match wins.
+KNOWN_ERRORS = [
+    (("api key not valid", "api_key_invalid", "invalid api key", "permission_denied", "unauthenticated"),
+     False, "API key galat ya expire hai. SETUP.bat dobara chalao aur sahi key paste karo."),
+    (("429", "resource_exhausted", "quota", "rate limit", "too many requests"),
+     True, "Free limit ya speed limit lagi hai. Thodi der ruk kar khud retry hoga; roz ki limit ho to kal chalao."),
+    (("503", "overloaded", "unavailable", "deadline", "timed out", "timeout"),
+     True, "Server busy ya slow hai. Khud dobara try hoga."),
+    (("connection", "getaddrinfo", "name resolution", "network is unreachable", "ssl", "max retries"),
+     True, "Internet ya VPN ki dikkat. Net check karo; khud dobara try hoga."),
+    (("pixabay",),
+     False, "Pixabay se clips nahi mile. Pixabay key check karo (SETUP.bat). Topic English keywords mein alag ho to chalao."),
+    (("no videos found", "failed to download", "no valid material", "materials"),
+     True, "Topic ke liye clips nahi mile. Khud naye keywords se dobara try hoga."),
+    (("edge", "tts", "voice", "audio file", "no audio"),
+     True, "Awaaz banane mein dikkat (Edge TTS). Internet check karo; khud dobara try hoga."),
+    (("ffmpeg", "imageio"),
+     False, "ffmpeg nahi mila. SETUP.bat dobara chalao taaki packages dobara install ho."),
+    (("no space left", "disk full"),
+     True, "Disk bhar gayi thi. Purane temporary folders khud saaf karke dobara try hoga; phir bhi na chale to disk khali karo."),
+    (("permission denied", "access is denied", "being used by another process", "winerror 32"),
+     True, "File kisi aur program mein khuli hai. Video player band karo; khud dobara try hoga."),
+    (("script", "empty"),
+     True, "Script khali aayi. Khud dobara likhwayega."),
+]
+
+
+def diagnose(text):
+    """Return (retryable, advice) for an error text."""
+    low = str(text).lower()
+    for patterns, retryable, advice in KNOWN_ERRORS:
+        if any(p in low for p in patterns):
+            return retryable, advice
+    return False, "Anjaan error. error.log ka text bhejo, main theek kar dunga."
+
+
+def free_disk_space():
+    """Remove task folders older than 3 days; the topic's final video is already uploaded."""
+    import time
+
+    base = os.path.join(ROOT, "storage", "tasks")
+    for name in glob.glob(os.path.join(base, "*")):
+        if time.time() - os.path.getmtime(name) > 3 * 86400:
+            shutil.rmtree(name, ignore_errors=True)
+
+
+def with_retries(topic, attempts=3):
+    """Run make_video; retry only for errors that can fix themselves."""
+    import time
+
+    last = None
+    for number in range(1, attempts + 1):
+        try:
+            return make_video(topic)
+        except Exception as exc:
+            last = exc
+            retryable, advice = diagnose(exc)
+            print(f"\n[Try {number}/{attempts}] {exc}\n-> {advice}")
+            if "no space" in str(exc).lower():
+                free_disk_space()
+            if not retryable or number == attempts:
+                break
+            wait = 60 * number
+            print(f"{wait} second ruk kar dobara try...")
+            time.sleep(wait)
+    raise RuntimeError(f"{last} | KYA KARNA HAI: {diagnose(last)[1]}")
+
+
 def run_cli(task_id, extra):
     command = [sys.executable, os.path.join(ROOT, "cli.py"), "--task-id", task_id,
                "--voice-name", VOICE, "--video-language", "hi-IN"] + extra
@@ -195,29 +264,81 @@ def upload(video, topic, script):
     )
 
 
+def reupload():
+    """Upload the last video again, but only if its upload is recorded as failed."""
+    rows = [line.split("\t") for line in read_lines(HISTORY)]
+    if not rows or not rows[-1][1].startswith("UPLOAD_FAILED") or len(rows[-1]) < 4:
+        print("Dobara upload ki zaroorat nahi: pichli video ka upload fail record nahi hai.")
+        return 1
+    video, topic = rows[-1][-1], rows[-1][2]
+    if not os.path.isfile(video):
+        print("Video file nahi mili:", video)
+        return 1
+    try:
+        result = upload(video, topic, topic)
+    except Exception as exc:
+        result = {"success": False, "error": f"{exc} | KYA KARNA HAI: {diagnose(exc)[1]}"}
+    status = "UPLOADED" if result.get("success") else f"UPLOAD_FAILED: {result.get('error')}"
+    log_history(topic, f"{status}\t{video}")
+    print(status)
+    return 0 if result.get("success") else 1
+
+
+def preflight():
+    """Stop early with a clear message when a key is missing."""
+    from app.config import config
+
+    app = config.app
+    missing = []
+    if not app.get("gemini_api_key"):
+        missing.append("Gemini key")
+    if not any(app.get("pixabay_api_keys") or []):
+        missing.append("Pixabay key")
+    if not app.get("upload_post_api_key") or not app.get("upload_post_username"):
+        missing.append("Upload-Post key/profile name")
+    if missing:
+        print("Ye cheezein khali hain:", ", ".join(missing), "-> SETUP.bat chalao.")
+        return False
+    return True
+
+
 def main():
     os.chdir(ROOT)
+    if "--reupload" in sys.argv:
+        return reupload()
     if "--setup" in sys.argv:
         setup()
         return 0
+    if not preflight():
+        return 1
     topics = read_lines(TOPICS)
     if not topics:
         try:
             topics = refill_topics()
         except Exception as exc:
-            log_history("-", f"TOPICS_FAILED: {exc}")
-            print(exc)
+            log_history("-", f"TOPICS_FAILED: {exc} | {diagnose(exc)[1]}")
+            print(exc, "->", diagnose(exc)[1])
             return 1
     topic = topics[0]
     try:
-        video, script = make_video(topic)
+        free_disk_space()
+    except Exception:
+        pass
+    try:
+        video, script = with_retries(topic)
     except Exception as exc:
         log_history(topic, f"VIDEO_FAILED: {exc}")
         print(f"Video fail hui, topic list mein hi hai: {exc}")
         return 1
     # Drop the topic before uploading: an unclear upload result must never post twice.
     write_lines(TOPICS, topics[1:])
-    result = upload(video, topic, script)
+    try:
+        result = upload(video, topic, script)
+    except Exception as exc:
+        result = {"success": False, "error": f"{exc} | KYA KARNA HAI: {diagnose(exc)[1]}"}
+    if not result.get("success"):
+        # Unclear upload results are never retried automatically: that could post twice.
+        print("Upload fail. Video file safe hai, dobara upload ke liye UPLOAD_AGAIN.bat chalao.")
     status = "UPLOADED" if result.get("success") else f"UPLOAD_FAILED: {result.get('error')}"
     log_history(topic, f"{status}\t{video}")
     print(status)

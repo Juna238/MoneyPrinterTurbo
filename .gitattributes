@@ -19,3 +19,4 @@
 /SETUP.bat -text
 /RUN.bat -text
 /SCHEDULE.bat -text
+/UPLOAD_AGAIN.bat -text
