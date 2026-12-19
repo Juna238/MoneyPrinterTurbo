@@ -50,3 +50,6 @@ htmlcov/
 # automation
 /history.txt
 /error.log
+/auto_run.log
+/panel.log
+/.panel-profile/

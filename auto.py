@@ -363,6 +363,7 @@ def burn_captions(folder, video_name, srt_name, out_name):
 def make_video(topic):
     draft, final = str(uuid.uuid4()), str(uuid.uuid4())
     # Step 1: script, voice and caption timing.
+    print("##STEP script", flush=True)
     run_cli(draft, ["--video-subject", topic, "--video-script-prompt", SCRIPT_RULES,
                     "--subtitle-enabled", "--stop-at", "subtitle"])
     with open(task_path(draft, "script.json"), encoding="utf-8") as f:
@@ -371,12 +372,14 @@ def make_video(topic):
     if not script.strip() or not os.path.isfile(srt) or os.path.getsize(srt) == 0:
         raise RuntimeError("Script ya captions nahi bane")
     # Step 2: same script and voice, video without the app's captions.
+    print("##STEP video", flush=True)
     run_cli(final, ["--video-subject", topic, "--video-script", script,
                     "--video-source", STATE["video_source"], "--video-aspect", "9:16",
                     "--bgm-type", "none", "--no-subtitle-enabled"])
     videos = glob.glob(task_path(final, "final-*.mp4"))
     if not videos:
         raise RuntimeError("Video nahi bani")
+    print("##STEP captions", flush=True)
     folder = task_path(final)
     shutil.copy(srt, os.path.join(folder, "captions.srt"))
     burn_captions(folder, os.path.basename(videos[0]), "captions.srt", "upload.mp4")
@@ -443,13 +446,35 @@ def preflight():
     if not app.get("upload_post_api_key") or not app.get("upload_post_username"):
         missing.append("Upload-Post key/profile name")
     if missing:
-        print("Ye cheezein khali hain:", ", ".join(missing), "-> SETUP.bat chalao.")
+        print("Ye cheezein khali hain:", ", ".join(missing), "-> Studio ke Settings mein bharo (ya SETUP.bat chalao).")
         return False
     return True
 
 
+def refill_command():
+    """Add about 30 fresh topics to the end of topics.txt (panel button)."""
+    if not preflight():
+        return 1
+    reset_to_primary()
+    existing = read_lines(TOPICS)
+    try:
+        fresh = [t for t in refill_topics() if t not in existing]
+    except Exception as exc:
+        write_lines(TOPICS, existing)
+        print("Naye topics nahi bane:", exc, "->", diagnose(exc)[1])
+        return 1
+    write_lines(TOPICS, existing + fresh)
+    print(f"{len(fresh)} naye topics jud gaye. Total ab {len(existing) + len(fresh)}.")
+    return 0
+
+
 def main():
     os.chdir(ROOT)
+    if sys.stdout is None or sys.stderr is None:
+        # Started without a console (scheduled task): keep messages in a file instead.
+        sys.stdout = sys.stderr = open(os.path.join(ROOT, "auto_run.log"), "a", encoding="utf-8")
+    if "--refill" in sys.argv:
+        return refill_command()
     if "--reupload" in sys.argv:
         return reupload()
     if "--setup" in sys.argv:
@@ -470,6 +495,8 @@ def main():
             print(exc, "->", diagnose(exc)[1])
             return 1
     topic = topics[0]
+    print("##STEP topic", flush=True)
+    print("Topic:", topic, flush=True)
     try:
         free_disk_space()
     except Exception:
@@ -482,6 +509,7 @@ def main():
         return 1
     # Drop the topic before uploading: an unclear upload result must never post twice.
     write_lines(TOPICS, topics[1:])
+    print("##STEP upload", flush=True)
     try:
         result = upload(video, topic, script)
     except Exception as exc:
