@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a0b13">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>TechSamjho Remote</title>
+<style>
+:root{color-scheme:dark;--bg:#0a0b13;--card:#151829;--line:#272b4a;--ink:#eceefb;--mut:#8e93b8;--acc:#22d3ee;--ok:#34d399;--bad:#fb7185;--warn:#fbbf24;--grad:linear-gradient(135deg,#22d3ee,#8b5cf6)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:radial-gradient(700px 400px at 80% -10%,rgba(139,92,246,.18),transparent 60%),var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,"Noto Sans Devanagari",sans-serif;padding:max(18px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom))}
+.wrap{max-width:520px;margin:auto}
+h1{font-size:21px;margin:6px 0 2px}.sub{color:var(--mut);margin:0 0 18px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+.go{width:100%;border:0;border-radius:18px;padding:22px 16px;font:800 19px/1.2 inherit;color:#06101c;background:var(--grad);box-shadow:0 12px 34px rgba(34,211,238,.28);cursor:pointer}
+.go:disabled{opacity:.45;box-shadow:none}
+.go small{display:block;font-weight:600;font-size:13px;margin-top:5px;opacity:.8}
+.btn{border:1px solid var(--line);background:#20244a;color:var(--ink);border-radius:12px;padding:10px 14px;font:600 14px inherit;cursor:pointer}
+.in{width:100%;background:#0b0d19;border:1px solid #343a66;border-radius:12px;padding:12px;color:var(--ink);font:15px monospace;margin:8px 0 10px}
+.pill{display:inline-block;border-radius:20px;padding:3px 11px;font-size:12.5px;font-weight:700;border:1px solid}
+.ok{color:var(--ok);background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.4)}
+.bad{color:var(--bad);background:rgba(251,113,133,.12);border-color:rgba(251,113,133,.4)}
+.run{color:var(--acc);background:rgba(34,211,238,.1);border-color:rgba(34,211,238,.4)}
+.mut{color:var(--mut)}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+a{color:var(--acc)}
+.msg{margin-top:12px;padding:11px 13px;border-radius:12px;font-size:14px;background:rgba(34,211,238,.08);border:1px solid rgba(34,211,238,.3)}
+.msg.e{background:rgba(251,113,133,.1);border-color:rgba(251,113,133,.4);color:#ffd0d7}
+ol{margin:0;padding-left:20px;color:#c4c8e6;font-size:14.5px}ol li{margin:6px 0}
+code{background:#0b0d19;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:13px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--acc);margin-right:7px;animation:p 1.3s infinite}
+@keyframes p{50%{opacity:.25}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TechSamjho Remote</h1>
+  <p class="sub">Phone se ek tap: video banao aur YouTube + Instagram par upload karo. PC band ho tab bhi chalta hai.</p>
+
+  <div id="setup" class="card" hidden>
+    <h2>Pehli baar: ek chaabi (token) lagao</h2>
+    <ol>
+      <li>GitHub kholo → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
+      <li>Repository access: <b>Only select repositories</b> → <code>MoneyPrinterTurbo</code>.</li>
+      <li>Permissions → Repository permissions → <b>Actions: Read and write</b>. Baaki sab No access.</li>
+      <li>Token copy karke neeche paste karo. Ye sirf is phone ke browser mein rehta hai.</li>
+    </ol>
+    <input class="in" id="tok" type="password" placeholder="github_pat_..." autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="btn" id="saveTok">Token save karo</button>
+    <div class="msg e" id="setupMsg" hidden></div>
+  </div>
+
+  <div id="main" hidden>
+    <button class="go" id="go">▶ Video banao + Upload karo<small>10-20 minute lagte hain. Instagram par turant public hoti hai.</small></button>
+    <div class="msg" id="msg" hidden></div>
+    <div class="card" style="margin-top:16px">
+      <h2>Aakhri runs <span class="mut" style="font-weight:400" id="upd"></span></h2>
+      <div id="runs"><span class="mut">Load ho raha hai...</span></div>
+    </div>
+    <div class="card">
+      <h2>Madad</h2>
+      <p class="mut" style="margin:0 0 10px;font-size:14px">Run par tap karke GitHub par poora log aur video (Artifacts → video-and-logs) dekh sakte ho. Phone ki home screen par jodne ke liye browser menu → "Add to Home screen".</p>
+      <button class="btn" id="forget">Token hatao</button>
+    </div>
+  </div>
+</div>
+<script>
+"use strict";
+const OWNER="Juna238", REPO="MoneyPrinterTurbo", FLOW="make-video.yml", REF="auto-upload";
+const API=`https://api.github.com/repos/${OWNER}/${REPO}/actions/workflows/${FLOW}`;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let token="", timer=null, busy=false;
+try{ token=localStorage.getItem("ghtok")||""; }catch(e){}
+const headers=()=>({"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"});
+function show(){ $("#setup").hidden=!!token; $("#main").hidden=!token; }
+function note(t,err){ const m=$("#msg"); m.hidden=!t; m.textContent=t||""; m.className="msg"+(err?" e":""); }
+function ago(iso){ const s=Math.max(0,(Date.now()-new Date(iso))/1000); if(s<90) return "abhi"; if(s<3600) return Math.round(s/60)+" min pehle"; if(s<86400) return Math.round(s/3600)+" ghante pehle"; return Math.round(s/86400)+" din pehle"; }
+function label(r){ if(r.status!=="completed") return [r.status==="queued"?"Line mein":"Chal rahi hai","run"];
+  return r.conclusion==="success"?["Ho gaya","ok"]:r.conclusion==="cancelled"?["Roki gayi","bad"]:["Fail","bad"]; }
+async function load(){
+  clearTimeout(timer);
+  if(!token) return;
+  try{
+    const r=await fetch(API+"/runs?per_page=6",{headers:headers()});
+    if(r.status===401||r.status===403){ $("#runs").innerHTML='<span class="mut">Token galat ya expire hai. "Token hatao" dabake naya lagao.</span>'; return; }
+    if(r.status===404){ $("#runs").innerHTML='<span class="mut">Workflow nahi mila. GitHub par default branch <code>auto-upload</code> hai? Token ko is repo ki access hai?</span>'; return; }
+    const d=await r.json(); const runs=d.workflow_runs||[];
+    const active=runs.some(x=>x.status!=="completed");
+    $("#go").disabled=active||busy;
+    $("#runs").innerHTML=runs.length?runs.map(x=>{const [t,c]=label(x);return `<a class="row" style="text-decoration:none;color:inherit" href="${esc(x.html_url)}" target="_blank" rel="noopener"><div>${x.status!=="completed"?'<span class="dot"></span>':""}<b>Run #${x.run_number}</b><div class="mut" style="font-size:13px">${esc(ago(x.created_at))}${x.event==="schedule"?" · roz wala":""}</div></div><span class="pill ${c}">${t}</span></a>`}).join(""):'<span class="mut">Abhi koi run nahi. Upar wala button dabao.</span>';
+    $("#upd").textContent="· "+new Date().toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"});
+    timer=setTimeout(load,active?10000:30000);
+  }catch(e){ $("#runs").innerHTML='<span class="mut">Internet check karo. Dobara koshish ho rahi hai...</span>'; timer=setTimeout(load,10000); }
+}
+$("#saveTok").onclick=()=>{ const v=$("#tok").value.trim(); const m=$("#setupMsg");
+  if(!/^(github_pat_|ghp_)/.test(v)){ m.hidden=false; m.textContent="Ye GitHub token jaisa nahi lag raha. github_pat_ se shuru hona chahiye."; return; }
+  token=v; try{ localStorage.setItem("ghtok",v); }catch(e){} $("#tok").value=""; m.hidden=true; show(); load(); };
+$("#forget").onclick=()=>{ if(!confirm("Is phone se token hata dein?")) return; token=""; try{ localStorage.removeItem("ghtok"); }catch(e){} show(); };
+$("#go").onclick=async()=>{
+  if(!confirm("Naya video banega aur YouTube + Instagram par upload hoga. Instagram par turant public hoga. Chalu karein?")) return;
+  busy=true; $("#go").disabled=true; note("Bhej raha hoon...");
+  try{
+    const r=await fetch(API+"/dispatches",{method:"POST",headers:{...headers(),"Content-Type":"application/json"},body:JSON.stringify({ref:REF})});
+    if(r.status===204){ note("Shuru ho gaya ✓ Neeche 'Chal rahi hai' dikhega. 10-20 minute baad dekhna."); setTimeout(load,3000); }
+    else{ const t=await r.text(); let why=""; try{ why=JSON.parse(t).message||""; }catch(e){}
+      note(r.status===401||r.status===403?"Token ko Actions ki permission nahi hai. Token naya banao (Actions: Read and write).":r.status===404?"Workflow nahi mila. GitHub par default branch auto-upload karni hogi.":r.status===422?"Workflow is branch par nahi chal sakta ("+why+").":"Nahi hua ("+r.status+"): "+why,true); }
+  }catch(e){ note("Internet ki dikkat. Dobara try karo.",true); }
+  busy=false; load();
+};
+show(); load();
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) load(); });
+</script>
+</body>
+</html>

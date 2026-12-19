@@ -46,6 +46,12 @@ jobs:
         id: run
         run: uv run python auto.py
 
+      - name: Short result summary
+        if: always()
+        run: |
+          echo "### Result" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f history.txt ]; then tail -n 3 history.txt | cut -c1-400 >> "$GITHUB_STEP_SUMMARY"; else echo "history file nahi bani (pehle hi ruk gaya). Run ka log dekho." >> "$GITHUB_STEP_SUMMARY"; fi
+
       - name: Keep video and error log (download from the run page)
         if: always()
         uses: actions/upload-artifact@v4
