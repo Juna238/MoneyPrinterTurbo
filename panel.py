@@ -59,6 +59,7 @@ def explain(status):
 
 def history_all():
     rows = []
+    links = upload_links()
     for line in read("history.txt").splitlines():
         parts = line.split("\t")
         if len(parts) < 2:
@@ -70,7 +71,81 @@ def history_all():
             "reason": status.partition(":")[2].strip()[:400] if kind == "fail" else "",
             "video": parts[2] if len(parts) >= 4 else "", "topic": parts[-1] if len(parts) > 2 else "",
         })
+        rows[-1]["links"] = links.get(rows[-1]["video"], {}) if kind == "ok" else {}
     return rows
+
+
+def upload_links():
+    out = {}
+    for line in read("uploads.jsonl").splitlines():
+        try:
+            item = json.loads(line)
+            out[item["video"]] = item.get("links", {})
+        except (ValueError, KeyError):
+            continue
+    return out
+
+
+def tool_chains():
+    from app.config import config
+
+    a = config.app
+    has = lambda v: bool([x for x in (v if isinstance(v, list) else [v]) if x])
+    return [
+        ("Script writer (AI)", [
+            ("Gemini 3.5 Flash", "llm:gemini-3.5-flash", has(a.get("gemini_api_key")), "Primary"),
+            ("Gemini 3.1 Flash Lite", "llm:gemini-3.1-flash-lite", has(a.get("gemini_api_key")), "Backup"),
+            ("Groq", "llm:groq", has(a.get("groq_api_key")), "Backup"),
+            ("OpenRouter", "llm:openrouter", has(a.get("openrouter_api_key")), "Backup")], ""),
+        ("Video clips", [
+            ("Pixabay", "clips:pixabay", has(a.get("pixabay_api_keys")), "Primary"),
+            ("Coverr", "clips:coverr", has(a.get("coverr_api_keys")), "Backup")], ""),
+        ("Voice", [("Microsoft Edge voice", "voice:edge-tts", True, "Primary")],
+         "No backup voice yet. If it fails, the job stops with a clear error."),
+        ("Captions, loudness and thumbnail", [("FFmpeg (built in)", "ffmpeg", True, "Primary")],
+         "Runs on this computer. No online limit."),
+        ("Upload", [("Upload-Post (YouTube + Instagram)", "upload:upload-post", has(a.get("upload_post_api_key")), "Primary")],
+         "No backup uploader yet. Free plan: 10 uploads per month."),
+    ]
+
+
+def tools_info():
+    events = []
+    for line in read("tool_events.jsonl").splitlines():
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            continue
+    last_ok, last_err = {}, {}
+    for e in events:
+        if e["status"] == "ok":
+            last_ok[e["tool"]] = e
+        elif e["status"] == "error":
+            last_err[e["tool"]] = e
+    chains = []
+    for title, items, note in tool_chains():
+        newest = max((last_ok[t]["t"] for _, t, _, _ in items if t in last_ok), default="")
+        rows = []
+        for name, tool, configured, role in items:
+            ok, err = last_ok.get(tool), last_err.get(tool)
+            if not configured:
+                status = "Authentication Required"
+            elif err and (not ok or err["t"] > ok["t"]):
+                text = err["detail"].lower()
+                status = ("Limit Reached" if any(k in text for k in ("quota", "exhausted", "limit reached")) else
+                          "Rate Limited" if any(k in text for k in ("429", "rate limit")) else
+                          "Authentication Required" if any(k in text for k in ("api key", "api_key", "permission", "401", "403")) else
+                          "Temporarily Unavailable")
+            elif ok and ok["t"] == newest:
+                status = "Active" if role == "Primary" else "Backup Active"
+            else:
+                status = "Available"
+            rows.append({"name": name, "role": role, "cost": "Free", "status": status,
+                         "last_ok": ok["t"] if ok else "", "last_error": (err["detail"] if err else "")[:160],
+                         "last_error_time": err["t"] if err else ""})
+        chains.append({"title": title, "rows": rows, "note": note})
+    changes = [e for e in events if e["status"] in ("switched", "error")][-25:][::-1]
+    return {"chains": chains, "changes": changes}
 
 
 def videos_list(history):
@@ -78,13 +153,16 @@ def videos_list(history):
     files = glob.glob(os.path.join(base, "*", "upload.mp4"))
     files.sort(key=os.path.getmtime, reverse=True)
     out = []
+    links = upload_links()
     for path in files[:24]:
         task = os.path.basename(os.path.dirname(path))
         topic = next((r["topic"] for r in reversed(history) if task in r["video"]), "")
         status = next((r["status"] for r in reversed(history) if task in r["video"]), "")
         out.append({"id": task, "topic": topic, "status": status,
                     "time": datetime.fromtimestamp(os.path.getmtime(path)).strftime("%Y-%m-%d %H:%M"),
-                    "mb": round(os.path.getsize(path) / 1048576, 1)})
+                    "mb": round(os.path.getsize(path) / 1048576, 1),
+                    "thumb": os.path.isfile(os.path.join(os.path.dirname(path), "thumbnail.jpg")),
+                    "links": links.get(path, {})})
     return out
 
 
@@ -96,6 +174,7 @@ def get_settings():
         "profile": a.get("upload_post_username", ""),
         "platforms": a.get("auto_platforms", ["youtube", "instagram"]),
         "privacy": a.get("auto_youtube_privacy", "private"),
+        "thumbnail": bool(a.get("auto_thumbnail", False)),
         "keys": {
             "gemini": 1 if a.get("gemini_api_key") else 0,
             "upload_post": 1 if a.get("upload_post_api_key") else 0,
@@ -116,6 +195,8 @@ def save_settings(data):
     plats = [p for p in data.get("platforms", []) if p in ("youtube", "instagram")]
     if plats:
         a["auto_platforms"] = plats
+    if "thumbnail" in data:
+        a["auto_thumbnail"] = bool(data["thumbnail"])
     if data.get("privacy") in ("private", "unlisted", "public"):
         a["auto_youtube_privacy"] = data["privacy"]
     for key in ("gemini_api_key", "upload_post_api_key", "groq_api_key", "openrouter_api_key"):
@@ -417,6 +498,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(state())
         if path == "/api/schedule":
             return self.send_json(schedule_info())
+        if path == "/api/tools":
+            return self.send_json(tools_info())
+        if path == "/thumb":
+            task = params.get("id", "")
+            file = os.path.join(ROOT, "storage", "tasks", task, "thumbnail.jpg")
+            if not TASK_ID.match(task) or not os.path.isfile(file):
+                return self.send_json({"error": "no thumbnail"}, 404)
+            with open(file, "rb") as f:
+                return self.send_bytes(f.read(), "image/jpeg")
         if path == "/api/alive":
             return self.alive()
         if path == "/video":
@@ -874,6 +964,12 @@ dialog.player{max-width:430px;padding:12px}dialog.player video{width:100%;max-he
         </div>
       </section>
 
+      <!-- TOOLS -->
+      <section class="page" id="page-tools">
+        <div class="card"><h2>Tool status</h2><p class="sub">Each job uses the first working service. If one hits a limit or fails, the next backup is used automatically. Nothing paid is ever used.</p><div id="toolChains"></div></div>
+        <div class="card"><h2>Recent switches and errors</h2><p class="sub">Newest first.</p><div id="toolChanges"></div></div>
+      </section>
+
       <!-- SETTINGS -->
       <section class="page" id="page-settings">
         <div class="card"><h2>Upload</h2><p class="sub">Kahan upload karna hai. Upload-Post par jo profile bana hai wahi naam likho.</p>
@@ -885,7 +981,9 @@ dialog.player{max-width:430px;padding:12px}dialog.player video{width:100%;max-he
           </div>
           <div style="margin-top:16px"><label class="f">YouTube video kaisi dikhe</label>
             <div class="seg" id="privSeg"><button data-p="private">Private (sirf aap)</button><button data-p="unlisted">Unlisted (link wale)</button><button data-p="public">Public (sabko)</button></div>
-            <p class="muted" style="margin:8px 0 0;font-size:12.5px">Instagram Reels hamesha turant public hoti hain. Shuru mein Private rakho, dekh kar khud Public karo.</p></div>
+            <div style="margin-top:14px"><label class="toggle"><input type="checkbox" id="setThumb"> YouTube par thumbnail bhi bhejo</label>
+            <p class="muted" style="margin:8px 0 0;font-size:12.5px">Thumbnail har video ke liye banta hai (Videos page par dikhta hai). YouTube par custom thumbnail ke liye channel verified hona chahiye, isliye ye abhi band hai. Pehle bina iske upload chalne do.</p></div>
+          <p class="muted" style="margin:14px 0 0;font-size:12.5px">Instagram Reels hamesha turant public hoti hain. Shuru mein Private rakho, dekh kar khud Public karo.</p></div>
         </div>
         <div class="card"><h2>API keys</h2><p class="sub">Key yahan kabhi dikhai nahi jati. Naya daloge to purani badal jayegi. Khali chhodo = purani rahegi.</p><div id="keyRows"></div></div>
         <div class="card"><h2>Roz apne aap chalao</h2><p class="sub">Windows ka scheduler roz tay samay par ek video banata aur upload karta hai. PC chalu (sleep nahi) hona chahiye.</p>
@@ -939,11 +1037,12 @@ const ICONS={
  videos:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/>',
  history:'<path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
  settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
+ tools:'<path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
  help:'<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 015.8 1c0 2-3 2.5-3 4.5M12 17.5h.01"/>'
 };
 const PAGES=[
  ["home","Ghar","Aaj ka haal ek nazar mein"],["run","Banao","Live progress aur log"],["topics","Topics","Kaunse video banenge"],
- ["videos","Videos","Bani hui videos"],["history","History","Ab tak ka poora record"],["settings","Settings","Keys, upload aur schedule"],["help","Madad","Error ka ilaaj aur phone se chalana"]];
+ ["videos","Videos","Bani hui videos"],["history","History","Ab tak ka poora record"],["tools","Tools","Which service is working, and backups"],["settings","Settings","Keys, upload aur schedule"],["help","Madad","Error ka ilaaj aur phone se chalana"]];
 let S=null, page="home", logMode="simple", histFilter="all", dirty={topics:false,settings:false}, offline=0, privacy="private";
 
 /* nav */
@@ -952,7 +1051,7 @@ function go(id){ if(!PAGES.find(p=>p[0]===id)) id="home"; page=id; location.hash
   $$(".page").forEach(p=>p.classList.toggle("on",p.id==="page-"+id));
   $$("#nav a").forEach(a=>a.classList.toggle("on",a.dataset.page===id));
   const meta=PAGES.find(p=>p[0]===id); $("#pageTitle").textContent=meta[1]; $("#pageSub").textContent=meta[2];
-  if(id==="settings") loadSchedule(); render(); }
+  if(id==="settings") loadSchedule(); if(id==="tools") loadTools(); render(); }
 $("#nav").addEventListener("click",e=>{const a=e.target.closest("a");if(a)go(a.dataset.page)});
 $("#nav").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){const a=e.target.closest("a");if(a){e.preventDefault();go(a.dataset.page)}}});
 window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(h&&h!==page)go(h)});
@@ -1030,7 +1129,7 @@ function renderLast(){
   const l=S.last; if(!l){ $("#lastBox").innerHTML='<div class="empty"><b>Abhi kuch nahi hua</b>Pehla video banao, nateeja yahan dikhega.</div>'; return; }
   let h=`<div class="row"><span class="badge ${l.kind}">${esc(statusLabel(l))}</span><span class="muted">${esc(when(l.time))}</span></div><p style="margin:10px 0 0;font-weight:650">${esc(l.topic)}</p>`;
   if(l.kind==="fail"){ h+=`<p class="why" style="color:#ffb7c1;font-size:13px;margin:8px 0 0;word-break:break-word">${esc(l.reason)}</p>`; if(l.advice) h+=`<div class="hint">${esc(l.advice)}</div>`; }
-  if(l.kind==="ok") h+='<p class="muted" style="margin:8px 0 0;font-size:13px">YouTube Studio aur Instagram par check kar lo.</p>';
+  if(l.kind==="ok") h+=(Object.keys(l.links||{}).length?`<div class="btns" style="margin-top:10px">${linkBtns(l.links)}</div>`:'<p class="muted" style="margin:8px 0 0;font-size:13px">YouTube Studio aur Instagram par check kar lo.</p>');
   $("#lastBox").innerHTML=h;
 }
 function renderHomeVideo(){
@@ -1056,19 +1155,20 @@ function renderTopics(){
   const box=$("#topicsBox"); if(!dirty.topics&&document.activeElement!==box){ const v=S.topics.join("\n"); if(box.value!==v) box.value=v; }
   const n=box.value.split("\n").filter(t=>t.trim()).length; $("#topicCount").textContent=n+" topics"; $("#topicDirty").textContent=dirty.topics?"● Save nahi hua":"";
 }
+function linkBtns(l){ return Object.entries(l||{}).map(([k,v])=>`<a class="btn sm" href="${esc(v)}" target="_blank" rel="noopener">${k==="youtube"?"YouTube link":"Instagram link"}</a>`).join(""); }
 function renderVideos(){
   const g=$("#videoGrid"); const sig=S.videos.map(v=>v.id).join(",");
   if(g.dataset.sig===sig) return; g.dataset.sig=sig;
   if(!S.videos.length){ g.innerHTML='<div class="card empty" style="grid-column:1/-1"><b>Abhi koi video nahi</b>Pehla video banane par yahan dikhega.</div>'; return; }
   g.innerHTML=S.videos.map(v=>`<div class="vcard"><div class="th" data-play="${esc(v.id)}"><video src="/video?id=${esc(v.id)}#t=0.5" preload="metadata" muted></video><div class="play"><span><svg viewBox="0 0 24 24" width="22" height="22" fill="#fff"><path d="M8 5l12 7-12 7z"/></svg></span></div></div>
    <div class="meta"><b>${esc(v.topic||"Video")}</b><small>${esc(when(v.time))} · ${v.mb} MB</small>${v.status?`<span class="badge ${v.status==="UPLOADED"?"ok":"fail"}" style="width:max-content">${v.status==="UPLOADED"?"Upload hua":"Upload nahi hua"}</span>`:""}</div>
-   <div class="acts"><button class="btn sm" data-open-video="${esc(v.id)}">Folder</button><a class="btn sm" href="/video?id=${esc(v.id)}&dl=1">Download</a></div></div>`).join("");
+   <div class="acts" style="flex-wrap:wrap"><button class="btn sm" data-open-video="${esc(v.id)}">Folder</button><a class="btn sm" href="/video?id=${esc(v.id)}&dl=1">Download</a>${v.thumb?`<a class="btn sm" href="/thumb?id=${esc(v.id)}" target="_blank" rel="noopener">Thumbnail</a>`:""}${linkBtns(v.links)}</div></div>`).join("");
 }
 function renderHistory(){
   const q=$("#histSearch").value.trim().toLowerCase();
   const rows=S.history.filter(r=>(histFilter==="all"||r.kind===histFilter)&&(!q||r.topic.toLowerCase().includes(q)));
   if(!rows.length){ $("#histBox").innerHTML='<div class="empty"><b>Kuch nahi mila</b>Koi record is filter se match nahi karta.</div>'; return; }
-  $("#histBox").innerHTML=`<table class="tbl"><thead><tr><th>Kab</th><th>Status</th><th>Topic aur wajah</th></tr></thead><tbody>${rows.map(r=>`<tr><td class="when">${esc(when(r.time))}</td><td><span class="badge ${r.kind}">${esc(statusLabel(r))}</span></td><td class="t"><div>${esc(r.topic)}</div>${r.reason?`<div class="why">${esc(r.reason)}</div>`:""}${r.kind==="fail"?`<div class="adv">${esc(adviceFor(r))}</div>`:""}</td></tr>`).join("")}</tbody></table>`;
+  $("#histBox").innerHTML=`<table class="tbl"><thead><tr><th>Kab</th><th>Status</th><th>Topic aur wajah</th></tr></thead><tbody>${rows.map(r=>`<tr><td class="when">${esc(when(r.time))}</td><td><span class="badge ${r.kind}">${esc(statusLabel(r))}</span></td><td class="t"><div>${esc(r.topic)}</div>${r.reason?`<div class="why">${esc(r.reason)}</div>`:""}${Object.keys(r.links||{}).length?`<div class="btns" style="margin-top:6px">${linkBtns(r.links)}</div>`:""}${r.kind==="fail"?`<div class="adv">${esc(adviceFor(r))}</div>`:""}</td></tr>`).join("")}</tbody></table>`;
 }
 function adviceFor(r){ const t=(r.reason||"").toLowerCase();
   if(/not connected|no account|connect/.test(t)) return "Upload-Post par YouTube/Instagram us profile se Connect karo.";
@@ -1088,11 +1188,15 @@ function renderSettings(){
   }
   const s=S.settings;
   for(const [id] of KEYS){ const n=s.keys[id], b=$("#kb-"+id); b.textContent=n?(n>1?`Set hai (${n})`:"Set hai"):"Khali"; b.className="badge "+(n?"ok":"info"); }
-  if(!dirty.settings){ $("#setProfile").value=s.profile; $("#pfYoutube").checked=s.platforms.includes("youtube"); $("#pfInstagram").checked=s.platforms.includes("instagram"); privacy=s.privacy; }
+  if(!dirty.settings){ $("#setProfile").value=s.profile; $("#pfYoutube").checked=s.platforms.includes("youtube"); $("#pfInstagram").checked=s.platforms.includes("instagram"); $("#setThumb").checked=!!s.thumbnail; privacy=s.privacy; }
   $$("#privSeg button").forEach(b=>b.classList.toggle("on",b.dataset.p===privacy));
   $("#rootPath").textContent=S.root; $("#diskFree").textContent=S.disk_gb==null?"?":S.disk_gb+" GB";
   $("#mkShortcut").disabled=!S.windows; $("#schedOn").disabled=!S.windows; $("#schedOff").disabled=!S.windows;
 }
+const STAT={"Active":"ok","Backup Active":"ok","Available":"info","Rate Limited":"warn","Limit Reached":"warn","Temporarily Unavailable":"fail","Authentication Required":"fail"};
+async function loadTools(){ try{ const t=await api("/api/tools");
+  $("#toolChains").innerHTML=t.chains.map(c=>`<h2 style="margin:16px 0 8px;font-size:14px;color:#b9bddf">${esc(c.title)}</h2>${c.rows.map(r=>`<div class="check"><div style="flex:1;min-width:0"><b>${esc(r.name)}</b> <span class="badge info">${r.role}</span> <span class="badge info">${r.cost}</span><small>${r.last_ok?"Last success: "+esc(r.last_ok):"No run yet"}${r.last_error?" · Last error: "+esc(r.last_error):""}</small></div><span class="badge ${STAT[r.status]||"info"}">${r.status}</span></div>`).join("")}${c.note?`<div class="hint">${esc(c.note)}</div>`:""}`).join("");
+  $("#toolChanges").innerHTML=t.changes.length?t.changes.map(e=>`<div class="check"><span class="ic ${e.status==="switched"?"opt":"no"}">${e.status==="switched"?"⇄":"!"}</span><div><b>${esc(e.tool)}</b><small>${esc(e.t)} · ${esc(e.detail)}</small></div></div>`).join(""):'<div class="empty"><b>Nothing yet</b>Switches and errors will be listed here.</div>'; }catch(e){} }
 async function loadSchedule(){ try{ const r=await api("/api/schedule");
   $("#schedStat").textContent=!r.supported?"Ye sirf Windows par chalta hai":r.active?("Chalu hai"+(r.next?" · agla: "+r.next:"")):"Band hai"; }catch(e){} }
 
@@ -1115,7 +1219,7 @@ $("#saveTopics").onclick=async()=>{ const r=await api("/api/topics",{text:$("#to
 $("#refill").onclick=async()=>{ if(dirty.topics){ toast("Pehle apne badlav Save karo","bad"); return; } toast("AI topics bana raha hai, 20-40 second lagenge...","ok"); const r=await api("/api/run",{action:"refill"}); if(!r.ok) toast(r.message||"Nahi hua","bad"); tick(); };
 $("#privSeg").onclick=e=>{const b=e.target.closest("button");if(!b)return;privacy=b.dataset.p;dirty.settings=true;renderSettings()};
 $("#saveSettings").onclick=async()=>{
-  const body={profile:$("#setProfile").value.trim(),privacy,platforms:[$("#pfYoutube").checked&&"youtube",$("#pfInstagram").checked&&"instagram"].filter(Boolean)};
+  const body={profile:$("#setProfile").value.trim(),privacy,thumbnail:$("#setThumb").checked,platforms:[$("#pfYoutube").checked&&"youtube",$("#pfInstagram").checked&&"instagram"].filter(Boolean)};
   if(!body.platforms.length){ toast("Kam se kam ek platform chuno","bad"); return; }
   for(const el of $$(".key")) if(el.value.trim()) body[el.dataset.field]=el.value.trim();
   const long=Object.entries(body).find(([k,v])=>k==="profile"&&v.length>40); if(long){ toast("Profile naam bahut lamba hai. Kya aapne key yahan paste kar di?","bad"); return; }

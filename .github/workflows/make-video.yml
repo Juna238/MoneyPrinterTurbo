@@ -50,6 +50,7 @@ jobs:
         if: always()
         run: |
           echo "### Result" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f uploads.jsonl ]; then echo "Links:" >> "$GITHUB_STEP_SUMMARY"; tail -n 1 uploads.jsonl | cut -c1-500 >> "$GITHUB_STEP_SUMMARY"; fi
           if [ -f history.txt ]; then tail -n 3 history.txt | cut -c1-400 >> "$GITHUB_STEP_SUMMARY"; else echo "history file nahi bani (pehle hi ruk gaya). Run ka log dekho." >> "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Keep video and error log (download from the run page)
@@ -59,6 +60,7 @@ jobs:
           name: video-and-logs
           path: |
             storage/tasks/*/upload.mp4
+            storage/tasks/*/thumbnail.jpg
             error.log
           if-no-files-found: ignore
           retention-days: 14

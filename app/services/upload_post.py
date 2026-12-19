@@ -261,6 +261,10 @@ class UploadPostService:
                     for tag in youtube_extra.get("tags", []):
                         data.append(('tags[]', tag))
                     data.append(('containsSyntheticMedia', "true"))
+                    thumb_path = youtube_extra.get("thumbnail_path")
+                    if thumb_path and os.path.isfile(thumb_path):
+                        with open(thumb_path, "rb") as thumb_file:
+                            files['thumbnail'] = ('thumbnail.jpg', thumb_file.read(), 'image/jpeg')
 
                 headers = {'Authorization': f'Apikey {self.api_key}'}
 

@@ -118,8 +118,42 @@ def setup_from_env():
     app["upload_post_auto_upload"] = False
     app["auto_youtube_privacy"] = os.environ.get("YOUTUBE_PRIVACY", "private").strip() or "private"
     app["auto_platforms"] = split("PLATFORMS") or ["youtube", "instagram"]
+    app["auto_thumbnail"] = os.environ.get("THUMBNAIL", "").strip().lower() in ("1", "true", "yes")
     config.save_config()
     print("Cloud settings taiyar (keys chhupi hui hain).")
+
+
+EVENTS = os.path.join(ROOT, "tool_events.jsonl")
+UPLOADS = os.path.join(ROOT, "uploads.jsonl")
+LINK_RE = re.compile(r"https?://(?:www\.|m\.)?(youtube\.com|youtu\.be|instagram\.com)[^\s\"'<>)]*", re.I)
+
+
+def tool_event(tool, status, detail=""):
+    """Record what each provider did (ok / error / switched) for the panel's Tools page."""
+    try:
+        line = json.dumps({"t": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "tool": tool,
+                           "status": status, "detail": redact(detail)[:300]}, ensure_ascii=False)
+        lines = read_lines(EVENTS)[-299:] if os.path.isfile(EVENTS) else []
+        with open(EVENTS, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines + [line]) + "\n")
+    except Exception:
+        pass  # status keeping must never stop a video
+
+
+def find_links(obj, found=None):
+    """Collect real YouTube / Instagram links from the upload answer, if it contains any."""
+    found = {} if found is None else found
+    if isinstance(obj, dict):
+        for value in obj.values():
+            find_links(value, found)
+    elif isinstance(obj, list):
+        for value in obj:
+            find_links(value, found)
+    elif isinstance(obj, str):
+        for match in LINK_RE.finditer(obj):
+            site = "instagram" if "instagram" in match.group(1).lower() else "youtube"
+            found.setdefault(site, match.group(0))
+    return found
 
 
 def used_topics():
@@ -276,6 +310,23 @@ def switch_to_fallback(error_text):
     return ""
 
 
+def current_llm():
+    from app.config import config
+
+    provider = config.app.get("llm_provider", "gemini")
+    return config.app.get("gemini_model_name", MODEL) if provider == "gemini" else provider
+
+
+def error_tool(exc):
+    """Which provider an error belongs to: the clips source, the voice, or the script AI."""
+    low = str(exc).lower()
+    if any(k in low for k in ("pixabay", "coverr", "no videos", "material")):
+        return "clips:" + STATE["video_source"]
+    if any(k in low for k in ("edge", "tts", "audio")):
+        return "voice:edge-tts"
+    return "llm:" + current_llm()
+
+
 def with_retries(topic, attempts=3):
     """Run make_video; retry only for errors that can fix themselves."""
     import time
@@ -283,11 +334,16 @@ def with_retries(topic, attempts=3):
     last = None
     for number in range(1, attempts + 3):
         try:
-            return make_video(topic)
+            made = make_video(topic)
+            tool_event("llm:" + current_llm(), "ok", "script written")
+            tool_event("clips:" + STATE["video_source"], "ok", "clips downloaded")
+            tool_event("voice:edge-tts", "ok", "voice generated")
+            return made
         except Exception as exc:
             last = exc
             retryable, advice = diagnose(exc)
             print(f"\n[Try {number}/{attempts}] {exc}\n-> {advice}")
+            tool_event(error_tool(exc), "error", f"{exc}")
             if "no space" in str(exc).lower():
                 free_disk_space()
             switched = ""
@@ -297,6 +353,7 @@ def with_retries(topic, attempts=3):
                 switched = switch_to_fallback(exc)
                 if switched:
                     print("->", switched)
+                    tool_event(error_tool(exc), "switched", switched)
             if (not retryable and not switched) or number == attempts + 2:
                 break
             if switched:
@@ -354,10 +411,55 @@ def burn_captions(folder, video_name, srt_name, out_name):
         f.write("\n".join(style if line.startswith("Style:") else line for line in lines) + "\n")
     subprocess.run(
         [ffmpeg, "-y", "-loglevel", "error", "-i", video_name,
-         "-vf", "ass=captions.ass:fontsdir=fonts:shaping=complex",
-         "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-c:a", "copy", out_name],
+         "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,"
+                "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,"
+                "ass=captions.ass:fontsdir=fonts:shaping=complex",
+         "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+         "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p",
+         "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", out_name],
         cwd=folder, check=True,
     )
+
+
+def make_thumbnail(folder, video_name, topic):
+    """Cover image: a frame from the video, darkened, with the topic as a big headline.
+    The text is drawn by libass so Hindi letters are shaped correctly. Never blocks a video."""
+    try:
+        import imageio_ffmpeg
+
+        ffmpeg = os.environ.get("IMAGEIO_FFMPEG_EXE") or imageio_ffmpeg.get_ffmpeg_exe()
+        fonts = os.path.join(folder, "fonts")
+        os.makedirs(fonts, exist_ok=True)
+        shutil.copy(os.path.join(FONTS, "NotoSansDevanagari-Regular.ttf"), fonts)
+        headline = topic.strip()
+        if len(headline) > 60:
+            headline = headline[:60].rsplit(" ", 1)[0] + "..."
+        headline = headline.replace("\\", "").replace("{", "(").replace("}", ")")
+        ass = (
+            "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n"
+            "ScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, "
+            "SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, "
+            "Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+            "Style: Head,Noto Sans Devanagari,118,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,9,2,5,90,90,0,1\n"
+            "Style: Brand,Noto Sans Devanagari,58,&H00EED322,&H00EED322,&H00000000,&H00000000,-1,0,0,0,100,100,2,0,1,4,0,2,60,60,150,1\n\n"
+            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            f"Dialogue: 0,0:00:00.00,0:00:05.00,Head,,0,0,0,,{headline}\n"
+            "Dialogue: 0,0:00:00.00,0:00:05.00,Brand,,0,0,0,,TECHSAMJHO\n")
+        with open(os.path.join(folder, "thumb.ass"), "w", encoding="utf-8") as f:
+            f.write(ass)
+        for start in ("1.5", "0"):
+            done = subprocess.run(
+                [ffmpeg, "-y", "-loglevel", "error", "-ss", start, "-i", video_name, "-frames:v", "1",
+                 "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+                        "eq=brightness=-0.22:saturation=1.25,"
+                        "drawbox=x=0:y=ih*0.30:w=iw:h=ih*0.40:color=black@0.5:t=fill,"
+                        "ass=thumb.ass:fontsdir=fonts:shaping=complex",
+                 "-q:v", "3", "thumbnail.jpg"], cwd=folder, capture_output=True)
+            if done.returncode == 0 and os.path.isfile(os.path.join(folder, "thumbnail.jpg")):
+                return os.path.join(folder, "thumbnail.jpg")
+    except Exception as exc:
+        print("Thumbnail nahi bana (video par koi asar nahi):", exc)
+    return None
 
 
 def make_video(topic):
@@ -383,6 +485,7 @@ def make_video(topic):
     folder = task_path(final)
     shutil.copy(srt, os.path.join(folder, "captions.srt"))
     burn_captions(folder, os.path.basename(videos[0]), "captions.srt", "upload.mp4")
+    make_thumbnail(folder, "upload.mp4", topic)
     return os.path.join(folder, "upload.mp4"), script
 
 
@@ -394,9 +497,12 @@ def upload(video, topic, script, only_platforms=None):
     # Upload-Post uses the main title as the Instagram caption.
     caption = f"{topic}\n\n#Reels #Hindi #AI #TechTips #TechSamjho"
     platforms = only_platforms or config.app.get("auto_platforms", ["youtube", "instagram"])
+    thumb = os.path.join(os.path.dirname(video), "thumbnail.jpg")
+    extra_thumb = {"thumbnail_path": thumb} if config.app.get("auto_thumbnail") and os.path.isfile(thumb) else {}
     return upload_post_service.upload_video(
         video, caption, platforms=platforms,
         youtube_extra={
+            **extra_thumb,
             "youtube_title": title,
             "youtube_description": f"{script}\n\n#Shorts",
             "privacyStatus": config.app.get("auto_youtube_privacy", "private"),
@@ -428,6 +534,13 @@ def reupload():
     except Exception as exc:
         result = {"success": False, "error": f"{exc} | KYA KARNA HAI: {diagnose(exc)[1]}"}
     status = "UPLOADED" if result.get("success") else f"UPLOAD_FAILED: {result.get('error')}"
+    tool_event("upload:upload-post", "ok" if result.get("success") else "error",
+               "uploaded" if result.get("success") else str(result.get("error")))
+    links = find_links(result) if result.get("success") else {}
+    if links:
+        with open(UPLOADS, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"video": video, "topic": topic, "links": links}, ensure_ascii=False) + "\n")
+        print("Links:", ", ".join(f"{k}: {v}" for k, v in links.items()))
     log_history(topic, status, video)
     print(status)
     return 0 if result.get("success") else 1
