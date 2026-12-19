@@ -65,13 +65,22 @@ class UploadPostService:
                 }
             return result
 
-        failures = [
-            str(platform)
-            for platform, entry in entries
-            if not isinstance(entry, dict)
-            or entry.get("success") is not True
-            or entry.get("skipped") is True
-        ]
+        failures = []
+        reasons = {}
+        for platform, entry in entries:
+            if (
+                not isinstance(entry, dict)
+                or entry.get("success") is not True
+                or entry.get("skipped") is True
+            ):
+                reason = ""
+                if isinstance(entry, dict):
+                    reason = str(
+                        entry.get("error") or entry.get("message") or entry.get("reason") or ""
+                    ).strip()
+                failures.append(str(platform))
+                if reason:
+                    reasons[str(platform)] = reason[:300]
         reported_platforms = {platform for platform, _ in entries if isinstance(platform, str)}
         failures.extend(
             f"{platform} (missing result)"
@@ -85,7 +94,8 @@ class UploadPostService:
                 **result,
                 "success": False,
                 "error": "Upload-Post failed or skipped platforms: "
-                + ", ".join(failures),
+                + ", ".join(failures)
+                + "".join(f" | {name} reason: {why}" for name, why in reasons.items()),
             }
         return result
 

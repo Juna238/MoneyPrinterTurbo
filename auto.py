@@ -383,14 +383,14 @@ def make_video(topic):
     return os.path.join(folder, "upload.mp4"), script
 
 
-def upload(video, topic, script):
+def upload(video, topic, script, only_platforms=None):
     from app.config import config
     from app.services.upload_post import upload_post_service
 
     title = f"{topic[:90]} #Shorts"
     # Upload-Post uses the main title as the Instagram caption.
     caption = f"{topic}\n\n#Reels #Hindi #AI #TechTips #TechSamjho"
-    platforms = config.app.get("auto_platforms", ["youtube", "instagram"])
+    platforms = only_platforms or config.app.get("auto_platforms", ["youtube", "instagram"])
     return upload_post_service.upload_video(
         video, caption, platforms=platforms,
         youtube_extra={
@@ -412,8 +412,16 @@ def reupload():
     if not os.path.isfile(video):
         print("Video file nahi mili:", video)
         return 1
+    # If only some platforms failed, retry just those so nothing is posted twice.
+    only = None
+    found = re.search(r"failed or skipped platforms: ([^|]+)", rows[-1][1])
+    if found:
+        only = [re.sub(r"\s*\(.*?\)", "", x).strip().lower() for x in found.group(1).split(",")]
+        only = [x for x in only if x] or None
+        if only:
+            print("Sirf ye platform dobara try honge:", ", ".join(only))
     try:
-        result = upload(video, topic, topic)
+        result = upload(video, topic, topic, only)
     except Exception as exc:
         result = {"success": False, "error": f"{exc} | KYA KARNA HAI: {diagnose(exc)[1]}"}
     status = "UPLOADED" if result.get("success") else f"UPLOAD_FAILED: {result.get('error')}"
