@@ -310,9 +310,18 @@ def free_gb():
         return None
 
 
+def safe(errors, name, fn, default):
+    try:
+        return fn()
+    except Exception as exc:
+        errors.append(f"{name}: {type(exc).__name__}: {exc}"[:200])
+        return default
+
+
 def state():
-    history = history_all()
-    topics = [t.strip() for t in read("topics.txt").splitlines() if t.strip()]
+    errors = []
+    history = safe(errors, "history", history_all, [])
+    topics = safe(errors, "topics", lambda: [t.strip() for t in read("topics.txt").splitlines() if t.strip()], [])
     done = {r["topic"] for r in history if r["kind"] == "ok"}
     failed_topics = {r["topic"] for r in history if r["kind"] == "fail"} - done
     with LOCK:
@@ -320,13 +329,18 @@ def state():
                "started": RUN["started"], "stopped": RUN["stopped"], "log": list(RUN["log"])}
     last = history[-1] if history else None
     if last and last["kind"] == "fail":
-        last = {**last, "advice": explain(last["status"] + ": " + last["reason"])}
+        last = {**last, "advice": safe(errors, "advice", lambda: explain(last["status"] + ": " + last["reason"]), "")}
+    settings = safe(errors, "settings", get_settings, {
+        "profile": "", "platforms": ["youtube", "instagram"], "privacy": "private",
+        "keys": {"gemini": 0, "upload_post": 0, "groq": 0, "openrouter": 0, "pixabay": 0, "coverr": 0}})
+    can_re = bool(last and last["kind"] == "fail" and last["status"] == "UPLOAD_FAILED"
+                  and last["video"] and os.path.isfile(last["video"]))
     return {
-        "run": run, "history": history[-200:][::-1], "settings": get_settings(), "topics": topics,
+        "run": run, "history": history[-200:][::-1], "settings": settings, "topics": topics,
         "stats": {"uploaded": len(done), "failed": len(failed_topics), "topics_left": len(topics),
-                  "can_reupload": bool(last and last["kind"] == "fail" and last["status"] == "UPLOAD_FAILED" and os.path.isfile(last["video"]))},
-        "last": last, "videos": videos_list(history), "root": ROOT, "version": APP_VERSION,
-        "disk_gb": free_gb(), "windows": os.name == "nt",
+                  "can_reupload": can_re},
+        "last": last, "videos": safe(errors, "videos", lambda: videos_list(history), []), "root": ROOT,
+        "version": APP_VERSION, "disk_gb": free_gb(), "windows": os.name == "nt", "errors": errors,
     }
 
 
@@ -370,6 +384,17 @@ class Handler(BaseHTTPRequestHandler):
             "", f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")
 
     def do_GET(self):
+        try:
+            self._get()
+        except (ConnectionError, BrokenPipeError):
+            pass
+        except Exception as exc:
+            try:
+                self.send_json({"error": f"{type(exc).__name__}: {exc}"[:300]}, 500)
+            except Exception:
+                pass
+
+    def _get(self):
         if not self.local_only():
             return self.send_json({"error": "forbidden"}, 403)
         path, _, query = self.path.partition("?")
@@ -1073,7 +1098,7 @@ async function loadSchedule(){ try{ const r=await api("/api/schedule");
 
 /* actions */
 async function run(action){ const r=await api("/api/run",{action}); if(!r.ok) toast(r.message||"Shuru nahi hua","bad"); else{ toast(action==="make"?"Video banana shuru":"Shuru ho gaya","ok"); if(action!=="refill") go("run"); } tick(); }
-$("#btnMake").onclick=$("#btnMake2").onclick=()=>{ const k=S.settings.keys; const miss=[!k.gemini&&"Gemini key",!k.pixabay&&"Pixabay key",!k.upload_post&&"Upload-Post key",!S.settings.profile&&"profile naam"].filter(Boolean);
+$("#btnMake").onclick=$("#btnMake2").onclick=()=>{ if(!S){ toast("Panel ka data abhi load nahi hua. Upar laal wala message padho.","bad"); return; } const k=S.settings.keys; const miss=[!k.gemini&&"Gemini key",!k.pixabay&&"Pixabay key",!k.upload_post&&"Upload-Post key",!S.settings.profile&&"profile naam"].filter(Boolean);
   if(miss.length){ toast("Pehle Settings mein bharo: "+miss.join(", "),"bad"); go("settings"); return; } run("make"); };
 $("#btnRe").onclick=$("#btnRe2").onclick=()=>run("reupload");
 $("#btnStop").onclick=$("#btnStop2").onclick=async()=>{ if(await ask("Kaam rok doge?","Abhi jo video ban rahi hai wo beech mein ruk jayegi.","Haan, roko")){ await api("/api/stop",{}); toast("Roka ja raha hai","ok"); tick(); } };
@@ -1114,9 +1139,15 @@ $("#playerClose").onclick=()=>$("#player").close(); $("#player").addEventListene
 
 /* poll */
 let timer=null;
-async function tick(){ clearTimeout(timer);
-  try{ S=await api("/api/state"); if(offline){ offline=0; $("#banner").classList.remove("show"); } render(); }
-  catch(e){ offline++; const b=$("#banner"); b.textContent="Panel se connection toot gaya. Shayad panel band ho gaya ya restart ho raha hai. Apne aap dobara jodne ki koshish ho rahi hai... (APP.bat ya desktop icon se dobara kholo)"; b.classList.add("show"); }
+function showBanner(msg){ const b=$("#banner"); b.textContent=msg; b.classList.add("show"); }
+window.addEventListener("error",e=>showBanner("Screen mein dikkat: "+(e.message||"anjaan")+" (screenshot bhejo)"));
+window.addEventListener("unhandledrejection",e=>showBanner("Dikkat: "+((e.reason&&e.reason.message)||e.reason)+" (screenshot bhejo)"));
+async function tick(){ clearTimeout(timer); let got=false;
+  try{ S=await api("/api/state"); got=true; }
+  catch(e){ offline++; showBanner("Panel se connection nahi ban raha ("+(e.message||e)+"). Shayad panel band ho gaya ya restart ho raha hai. Desktop icon ya APP.bat se dobara kholo."); }
+  if(got){ if(S.error){ showBanner("Panel ne error bataya: "+S.error); S=null; }
+    else { offline=0; try{ render(); if(S.errors&&S.errors.length) showBanner("Kuch data padhne mein dikkat: "+S.errors.join(" | ")); else $("#banner").classList.remove("show"); }
+      catch(e){ showBanner("Screen banane mein dikkat: "+(e.message||e)+" (screenshot bhejo)"); } } }
   timer=setTimeout(tick,(S&&S.run.running)?1200:3500); }
 try{ const es=new EventSource("/api/alive"); es.onerror=()=>{}; }catch(e){}
 go(location.hash.slice(1)||"home"); tick();
@@ -1125,5 +1156,27 @@ go(location.hash.slice(1)||"home"); tick();
 </html>
 '''
 
+def fatal(exc):
+    """Without a console a crash would be invisible, so write it down and show a message box."""
+    import traceback
+    text = traceback.format_exc()
+    try:
+        with open(os.path.join(ROOT, "panel.log"), "a", encoding="utf-8") as f:
+            f.write(f"\n[{datetime.now():%Y-%m-%d %H:%M:%S}] CRASH\n{text}")
+    except OSError:
+        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(0, f"Panel shuru nahi hua:\n\n{type(exc).__name__}: {exc}\n\nDetail: panel.log (is folder mein)",
+                                             "TechSamjho Studio", 0x10)
+        except Exception:
+            pass
+    raise exc
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        fatal(error)
