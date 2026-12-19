@@ -94,6 +94,14 @@ def start(action):
     return True
 
 
+class QuietServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # The browser drops video connections when you seek or reload; that is normal.
+        if isinstance(sys.exc_info()[1], (ConnectionError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -233,7 +241,7 @@ poll();setInterval(poll,2500);
 </script></html>"""
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    server = QuietServer(("127.0.0.1", PORT), Handler)
     print(f"Panel chal raha hai: http://127.0.0.1:{PORT}  (band karne ke liye ye window band karo)")
     threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{PORT}")).start()
     server.serve_forever()
