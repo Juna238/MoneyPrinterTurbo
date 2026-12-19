@@ -95,6 +95,33 @@ def setup():
     print("Setup save ho gaya.")
 
 
+def setup_from_env():
+    """Cloud mode (GitHub Actions): build the settings from secret environment variables."""
+    from app.config import config
+
+    def split(name):
+        return [x.strip() for x in os.environ.get(name, "").split(",") if x.strip()]
+
+    app = config.app
+    app["llm_provider"] = "gemini"
+    app["gemini_model_name"] = MODEL
+    app["gemini_api_key"] = os.environ.get("GEMINI_API_KEY", "").strip()
+    app["pixabay_api_keys"] = split("PIXABAY_API_KEY")
+    app["groq_api_key"] = os.environ.get("GROQ_API_KEY", "").strip()
+    app["openrouter_api_key"] = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    app["coverr_api_keys"] = split("COVERR_API_KEY")
+    app["video_source"] = "pixabay"
+    app["subtitle_provider"] = "edge"
+    app["upload_post_api_key"] = os.environ.get("UPLOAD_POST_API_KEY", "").strip()
+    app["upload_post_username"] = os.environ.get("UPLOAD_POST_USER", "").strip() or "default"
+    app["upload_post_enabled"] = True
+    app["upload_post_auto_upload"] = False
+    app["auto_youtube_privacy"] = os.environ.get("YOUTUBE_PRIVACY", "private").strip() or "private"
+    app["auto_platforms"] = split("PLATFORMS") or ["youtube", "instagram"]
+    config.save_config()
+    print("Cloud settings taiyar (keys chhupi hui hain).")
+
+
 def used_topics():
     return [line.split("\t")[-1] for line in read_lines(HISTORY) if "\t" in line]
 
@@ -419,6 +446,9 @@ def main():
         return reupload()
     if "--setup" in sys.argv:
         setup()
+        return 0
+    if "--setup-env" in sys.argv:
+        setup_from_env()
         return 0
     if not preflight():
         return 1

@@ -1,0 +1,66 @@
+name: Make Short and upload
+
+# Phone/PC-off mode: runs in GitHub's cloud. Start it by hand (Actions tab -> Run workflow).
+# Keys live in GitHub Secrets (Settings -> Secrets and variables -> Actions), never in code.
+on:
+  workflow_dispatch:
+  # To run by itself every day, remove the two '#' below (time is UTC; 03:30 UTC = 9:00 AM India).
+  # schedule:
+  #   - cron: "30 3 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: make-video
+  cancel-in-progress: false
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ffmpeg imagemagick fonts-noto-core
+          pip install uv
+          uv sync --frozen
+
+      - name: Settings from secrets
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
+          UPLOAD_POST_API_KEY: ${{ secrets.UPLOAD_POST_API_KEY }}
+          UPLOAD_POST_USER: ${{ secrets.UPLOAD_POST_USER }}
+        run: |
+          cp config.example.toml config.toml
+          uv run python auto.py --setup-env
+
+      - name: Make video and upload
+        id: run
+        run: uv run python auto.py
+
+      - name: Keep video and error log (download from the run page)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-and-logs
+          path: |
+            storage/tasks/*/upload.mp4
+            error.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Save the shortened topic list
+        if: always()
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add topics.txt
+          git diff --cached --quiet || (git commit -m "Update topics list" && git pull --rebase -q && git push -q)
