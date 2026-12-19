@@ -20,3 +20,4 @@
 /RUN.bat -text
 /SCHEDULE.bat -text
 /UPLOAD_AGAIN.bat -text
+/APP.bat -text
