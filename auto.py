@@ -6,6 +6,7 @@ Make one:      python auto.py
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -45,9 +46,21 @@ def write_lines(path, lines):
         f.write("".join(line + "\n" for line in lines))
 
 
-def log_history(topic, status):
+def redact(text):
+    """One line, and no secret keys (error texts can contain URLs like ...?key=SECRET)."""
+    text = re.sub(r"((?:key|token|api_key|apikey)=)[^&\s'\"]+", r"\1***", str(text), flags=re.I)
+    text = re.sub(r"(Apikey |Bearer )[^\s'\"]+", r"\1***", text, flags=re.I)
+    return " ".join(text.split())
+
+
+def log_history(topic, status, video=None):
+    """One line per run: time, status, [video path], topic. Tabs only between fields."""
+    fields = [datetime.now().strftime("%Y-%m-%d %H:%M"), redact(status)]
+    if video:
+        fields.append(str(video).replace("\t", " "))
+    fields.append(redact(topic))
     with open(HISTORY, "a", encoding="utf-8") as f:
-        f.write(f"{datetime.now():%Y-%m-%d %H:%M}\t{status}\t{topic}\n")
+        f.write("\t".join(fields) + "\n")
 
 
 def setup():
@@ -280,9 +293,11 @@ def run_cli(task_id, extra):
             lines.append(line)
     if process.returncode:
         with open(ERROR_LOG, "w", encoding="utf-8") as f:
-            f.write("".join(lines[-200:]))
+            f.write(re.sub(r"((?:key|token|api_key|apikey)=)[^&\s'\"]+", r"\1***",
+                           "".join(lines[-200:]), flags=re.I))
         errors = [x.strip() for x in lines if "ERROR" in x or "Error" in x]
         reason = errors[-1] if errors else (lines[-1].strip() if lines else "no output")
+        reason = re.sub(r"((?:key|token|api_key|apikey)=)[^&\s'\"]+", r"\1***", reason)
         raise RuntimeError(f"Video step fail: {reason[:300]} (poora error: error.log)")
 
 
@@ -366,7 +381,7 @@ def reupload():
     if not rows or not rows[-1][1].startswith("UPLOAD_FAILED") or len(rows[-1]) < 4:
         print("Dobara upload ki zaroorat nahi: pichli video ka upload fail record nahi hai.")
         return 1
-    video, topic = rows[-1][-1], rows[-1][2]
+    video, topic = rows[-1][2], rows[-1][-1]
     if not os.path.isfile(video):
         print("Video file nahi mili:", video)
         return 1
@@ -375,7 +390,7 @@ def reupload():
     except Exception as exc:
         result = {"success": False, "error": f"{exc} | KYA KARNA HAI: {diagnose(exc)[1]}"}
     status = "UPLOADED" if result.get("success") else f"UPLOAD_FAILED: {result.get('error')}"
-    log_history(topic, f"{status}\t{video}")
+    log_history(topic, status, video)
     print(status)
     return 0 if result.get("success") else 1
 
@@ -438,7 +453,7 @@ def main():
         print("Upload fail:", explain_upload_error(result.get("error")))
         print("Upload fail. Video file safe hai, dobara upload ke liye UPLOAD_AGAIN.bat chalao.")
     status = "UPLOADED" if result.get("success") else f"UPLOAD_FAILED: {result.get('error')}"
-    log_history(topic, f"{status}\t{video}")
+    log_history(topic, status, video)
     print(status)
     print("Video file:", video)
     return 0 if result.get("success") else 1

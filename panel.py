@@ -29,7 +29,7 @@ def history_rows():
     for line in read("history.txt").splitlines()[-15:]:
         parts = line.split("\t")
         rows.append({"time": parts[0], "status": parts[1] if len(parts) > 1 else "",
-                     "topic": parts[2] if len(parts) > 2 else ""})
+                     "topic": parts[-1] if len(parts) > 2 else ""})
     return rows[::-1]
 
 
