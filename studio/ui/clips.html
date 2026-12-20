@@ -1,0 +1,30 @@
+<section class="page" id="page-clips">
+  <div class="card">
+    <h2>Clip Finder</h2>
+    <p class="sub">Free stock clips (Pixabay) yahin dekho, sunke/chala ke preview karo, aur apni video ke liye chuno. Chuni hui clips agli video mein script ke hisaab se lagti hain. Clips <b>Pixabay</b> se hain; licence: Pixabay Content License (free, commercial use theek, credit zaroori nahi).</p>
+    <div class="hint" id="clNoKey" hidden>Pehle Settings mein Pixabay key daalo (free hai). Bina key ke clips nahi dikh sakti.</div>
+    <div class="seg" id="clMode"><button data-m="search" class="on">Topic se dhundo</button><button data-m="script">Script ke har vakya se match</button></div>
+  </div>
+  <div id="clSearch">
+    <div class="card"><div class="row"><input class="in grow" id="clQ" placeholder="Kya dhundna hai? (English mein behtar, jaise: smartphone, city traffic, cricket)"><button class="btn pri" id="clGo">Dhundo</button></div>
+      <p class="muted" id="clInfo" style="margin:8px 0 0;font-size:12.5px"></p></div>
+    <div id="clGrid" class="vgrid"></div>
+    <div class="row" style="justify-content:center;margin:14px 0"><button class="btn sm" id="clMore" hidden>Aur dikhao</button></div>
+  </div>
+  <div id="clScript" hidden>
+    <div class="card"><label class="f" for="clScr">Script (har vakya ke liye alag clip dhundi jayegi)</label>
+      <textarea class="in" id="clScr" style="min-height:140px" placeholder="Apni script yahan paste karo, ya neeche button se latest script lo."></textarea>
+      <div class="row" style="margin-top:10px"><button class="btn sm" id="clLatest">Latest video ki script lao</button><button class="btn pri" id="clPlan">Vakyon ke hisaab se clips dhundo</button><span class="muted" id="clPlanNote"></span></div></div>
+    <div id="clRows"></div>
+  </div>
+  <div class="card" id="clTray">
+    <h2>Chuni hui clips (<span id="clCount">0</span>)</h2>
+    <p class="sub">Isi order mein video mein lagengi. Order badalne ke liye upar/neeche karo.</p>
+    <div id="clPicks"></div>
+    <div class="row" style="margin-top:12px">
+      <div class="seg" id="clKeep"><button data-k="once" class="on">Sirf agli video mein</button><button data-k="always">Har video mein</button></div>
+      <label class="toggle"><input type="checkbox" id="clMatch"> Bina chune bhi clips script ke order mein lagao</label>
+    </div>
+    <div class="btns" style="margin-top:12px"><button class="btn pri" id="clSave">Ye clips save karo</button><button class="btn sm bad" id="clClear">Sab hatao</button><span class="muted" id="clNote"></span></div>
+  </div>
+</section>

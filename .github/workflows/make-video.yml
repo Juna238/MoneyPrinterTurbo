@@ -4,6 +4,12 @@ name: Make Short and upload
 # Keys live in GitHub Secrets (Settings -> Secrets and variables -> Actions), never in code.
 on:
   workflow_dispatch:
+    inputs:
+      action:
+        description: "Kya karna hai: make = nayi video, resume = adhura kaam aage, refill = naye topics"
+        type: choice
+        options: [make, resume, refill]
+        default: make
   # To run by itself every day, remove the two '#' below (time is UTC; 03:30 UTC = 9:00 AM India).
   # schedule:
   #   - cron: "30 3 * * *"
@@ -42,9 +48,22 @@ jobs:
           cp config.example.toml config.toml
           uv run python auto.py --setup-env
 
+      - name: Restore saved progress (topics, history, unfinished jobs)
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 cloud_state.py restore
+
       - name: Make video and upload
         id: run
-        run: uv run python auto.py
+        env:
+          ACTION: ${{ inputs.action }}
+        run: |
+          case "$ACTION" in
+            resume) uv run python auto.py --resume ;;
+            refill) uv run python auto.py --refill ;;
+            *) uv run python auto.py ;;
+          esac
 
       - name: Short result summary
         if: always()
@@ -61,14 +80,13 @@ jobs:
           path: |
             storage/tasks/*/upload.mp4
             storage/tasks/*/thumbnail.jpg
+            storage/tasks/*/upload_pack.txt
             error.log
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Save the shortened topic list
+      - name: Save progress for the next run
         if: always()
-        run: |
-          git config user.name "github-actions"
-          git config user.email "actions@users.noreply.github.com"
-          git add topics.txt
-          git diff --cached --quiet || (git commit -m "Update topics list" && git pull --rebase -q && git push -q)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 cloud_state.py save

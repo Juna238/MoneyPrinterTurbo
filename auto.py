@@ -22,16 +22,55 @@ ERROR_LOG = os.path.join(ROOT, "error.log")
 GEMINI_MODELS = ["gemini-3.5-flash", "gemini-3.1-flash-lite"]
 LLM_FALLBACKS = ["groq", "openrouter"]   # keys: groq_api_key, openrouter_api_key
 VIDEO_SOURCES = ["pixabay", "coverr"]    # keys: pixabay_api_keys (many), coverr_api_keys
-STATE = {"video_source": "pixabay"}
+STATE = {"video_source": "pixabay", "voice_index": 0}
 FONTS = os.path.join(ROOT, "resource", "fonts")
 VOICE = "hi-IN-MadhurNeural-Male"
 MODEL = "gemini-3.5-flash"
+SCRIPT_RULES_EN = (
+    "Write the narration in simple, clear English for an Indian audience. 90 to 120 words. "
+    "No emojis, no headings, no invented statistics, names, dates or news."
+)
 SCRIPT_RULES = (
     "Write the narration in Hindi using Devanagari script. Keep common technology and "
     "everyday English words (AI, smartphone, app, video, internet, data, business) in "
     "English with Latin letters, so the voice says them in English. 90 to 120 words. "
     "No emojis, no headings, no invented statistics, names, dates or news."
 )
+
+
+def voice_choice():
+    """Voice, speed and volume picked in Voice Studio (saved in config.toml)."""
+    from app.config import config
+
+    a = config.app
+    try:
+        return (a.get("auto_voice") or VOICE, float(a.get("auto_voice_rate") or 1.0),
+                float(a.get("auto_voice_volume") or 1.0))
+    except (TypeError, ValueError):
+        return VOICE, 1.0, 1.0
+
+
+def voice_chain():
+    """Chosen voice first, then another free voice of the same language, then Gemini speech."""
+    from app.config import config
+
+    first = voice_choice()[0]
+    english = first.startswith("en-")
+    alt = ["en-IN-NeerjaNeural-Female", "en-IN-PrabhatNeural-Male"] if english else \
+        ["hi-IN-SwaraNeural-Female", "hi-IN-MadhurNeural-Male"]
+    chain = [first] + [v for v in alt if v != first]
+    if config.app.get("gemini_api_key") and not first.startswith("gemini:"):
+        chain.append("gemini:Puck-Upbeat")
+    return chain
+
+
+def current_voice():
+    chain = voice_chain()
+    return chain[min(STATE["voice_index"], len(chain) - 1)]
+
+
+def script_rules():
+    return SCRIPT_RULES_EN if current_voice().startswith("en-") else SCRIPT_RULES
 
 
 def read_lines(path):
@@ -123,6 +162,61 @@ def setup_from_env():
     print("Cloud settings taiyar (keys chhupi hui hain).")
 
 
+def job_mod():
+    try:
+        from studio import jobs
+        return jobs
+    except Exception:
+        return None  # job tracking is optional: the video work itself never depends on it
+
+
+def jobs_event(job, stage, kind, message):
+    mod = job_mod()
+    if mod and job:
+        try:
+            mod.event(job, stage, kind, redact(str(message)))
+        except Exception:
+            pass
+
+
+def jobs_update(job, **fields):
+    mod = job_mod()
+    if mod and job:
+        try:
+            mod.update(job, **fields)
+        except Exception:
+            pass
+
+
+def clip_picks():
+    """Clips picked in the Clip Finder: only files that still exist on disk."""
+    try:
+        with open(os.path.join(ROOT, "clip_picks.json"), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return [], {}
+    files = [x for x in data.get("files", []) if os.path.isfile(x)]
+    return (files if data.get("enabled", True) else []), data
+
+
+def texts(topic, script):
+    title = f"{topic[:90]} #Shorts"
+    # Upload-Post uses the main title as the Instagram caption.
+    caption = f"{topic}\n\n#Reels #Hindi #AI #TechTips #TechSamjho"
+    return title, caption, f"{script}\n\n#Shorts"
+
+
+def write_pack(folder, topic, script):
+    """Backup for uploading: everything needed to post the video by hand if the uploader is down."""
+    title, caption, description = texts(topic, script)
+    try:
+        with open(os.path.join(folder, "upload_pack.txt"), "w", encoding="utf-8") as f:
+            f.write(f"VIDEO FILE: upload.mp4 (is folder mein)\n\nYOUTUBE TITLE:\n{title}\n\n"
+                    f"YOUTUBE DESCRIPTION:\n{description}\n\nINSTAGRAM CAPTION:\n{caption}\n")
+    except OSError:
+        pass
+
+
 EVENTS = os.path.join(ROOT, "tool_events.jsonl")
 UPLOADS = os.path.join(ROOT, "uploads.jsonl")
 LINK_RE = re.compile(r"https?://(?:www\.|m\.)?(youtube\.com|youtu\.be|instagram\.com)[^\s\"'<>)]*", re.I)
@@ -209,7 +303,7 @@ KNOWN_ERRORS = [
      False, "Pixabay se clips nahi mile. Pixabay key check karo (SETUP.bat). Topic English keywords mein alag ho to chalao."),
     (("no videos found", "failed to download", "no valid material", "materials"),
      True, "Topic ke liye clips nahi mile. Khud naye keywords se dobara try hoga."),
-    (("edge", "tts", "voice", "audio file", "no audio"),
+    (("edge_tts", "edge-tts", "tts", "voice", "audio file", "no audio"),
      True, "Awaaz banane mein dikkat (Edge TTS). Internet check karo; khud dobara try hoga."),
     (("ffmpeg", "imageio"),
      False, "ffmpeg nahi mila. SETUP.bat dobara chalao taaki packages dobara install ho."),
@@ -276,6 +370,7 @@ def reset_to_primary():
     config.app["llm_provider"] = "gemini"
     config.app["gemini_model_name"] = GEMINI_MODELS[0]
     STATE["video_source"] = VIDEO_SOURCES[0]
+    STATE["voice_index"] = 0
     config.save_config()
 
 
@@ -285,6 +380,13 @@ def switch_to_fallback(error_text):
 
     low = str(error_text).lower()
     app = config.app
+    if any(k in low for k in ("edge_tts", "edge-tts", "tts", "voice", "audio file", "no audio")) and not any(
+            k in low for k in ("pixabay", "coverr", "gemini api", "resource_exhausted")):
+        chain = voice_chain()
+        if STATE["voice_index"] + 1 < len(chain):
+            STATE["voice_index"] += 1
+            return f"Voice badal kar {chain[STATE['voice_index']]} ki."
+        return ""
     if "pixabay" in low or "coverr" in low or "material" in low or "no videos" in low:
         for source in VIDEO_SOURCES[VIDEO_SOURCES.index(STATE["video_source"]) + 1:]:
             if _clean_list(app.get(f"{source}_api_keys")):
@@ -322,38 +424,43 @@ def error_tool(exc):
     low = str(exc).lower()
     if any(k in low for k in ("pixabay", "coverr", "no videos", "material")):
         return "clips:" + STATE["video_source"]
-    if any(k in low for k in ("edge", "tts", "audio")):
-        return "voice:edge-tts"
+    if any(k in low for k in ("edge_tts", "edge-tts", "tts", "audio", "voice")):
+        return "voice:" + current_voice()
     return "llm:" + current_llm()
 
 
-def with_retries(topic, attempts=3):
+def with_retries(topic, attempts=3, job=None, script=None):
     """Run make_video; retry only for errors that can fix themselves."""
     import time
 
     last = None
     for number in range(1, attempts + 3):
         try:
-            made = make_video(topic)
+            made = make_video(topic, job=job, script=script)
             tool_event("llm:" + current_llm(), "ok", "script written")
             tool_event("clips:" + STATE["video_source"], "ok", "clips downloaded")
-            tool_event("voice:edge-tts", "ok", "voice generated")
+            tool_event("voice:" + current_voice(), "ok", "voice generated")
             return made
         except Exception as exc:
             last = exc
             retryable, advice = diagnose(exc)
             print(f"\n[Try {number}/{attempts}] {exc}\n-> {advice}")
             tool_event(error_tool(exc), "error", f"{exc}")
+            if job:
+                jobs_event(job, "", "error", f"Try {number}: {exc}")
             if "no space" in str(exc).lower():
                 free_disk_space()
             switched = ""
             if any(k in str(exc).lower() for k in
                    ("429", "quota", "resource_exhausted", "rate limit", "api key", "api_key",
-                    "permission_denied", "pixabay", "no videos", "materials")):
+                    "permission_denied", "pixabay", "no videos", "materials",
+                    "edge_tts", "edge-tts", "tts", "voice", "audio")):
                 switched = switch_to_fallback(exc)
                 if switched:
                     print("->", switched)
                     tool_event(error_tool(exc), "switched", switched)
+                    if job:
+                        jobs_event(job, "", "switched", switched)
             if (not retryable and not switched) or number == attempts + 2:
                 break
             if switched:
@@ -365,8 +472,11 @@ def with_retries(topic, attempts=3):
 
 
 def run_cli(task_id, extra):
+    voice, rate, volume = current_voice(), voice_choice()[1], voice_choice()[2]
+    language = "en-US" if voice.startswith("en-") else "hi-IN"
     command = [sys.executable, os.path.join(ROOT, "cli.py"), "--task-id", task_id,
-               "--voice-name", VOICE, "--video-language", "hi-IN"] + extra
+               "--voice-name", voice, "--voice-rate", str(rate), "--voice-volume", str(volume),
+               "--video-language", language] + extra
     # Show the output live and keep it, so a failure can report its real reason.
     lines = []
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -389,11 +499,21 @@ def task_path(task_id, name=""):
     return os.path.join(ROOT, "storage", "tasks", task_id, name)
 
 
-def burn_captions(folder, video_name, srt_name, out_name):
+def burn_captions(folder, video_name, srt_name, out_name, captions=True):
     """Draw captions with ffmpeg/libass, which shapes Hindi matras correctly."""
     import imageio_ffmpeg
 
     ffmpeg = os.environ.get("IMAGEIO_FFMPEG_EXE") or imageio_ffmpeg.get_ffmpeg_exe()
+    base_filter = ("scale=1080:1920:force_original_aspect_ratio=decrease,"
+                   "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1")
+    if not captions:  # backup path: same size, loudness and AAC audio, but no captions
+        subprocess.run(
+            [ffmpeg, "-y", "-loglevel", "error", "-i", video_name, "-vf", base_filter,
+             "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+             "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p",
+             "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", out_name],
+            cwd=folder, check=True)
+        return
     fonts = os.path.join(folder, "fonts")
     os.makedirs(fonts, exist_ok=True)
     shutil.copy(os.path.join(FONTS, "NotoSansDevanagari-Regular.ttf"), fonts)
@@ -462,40 +582,114 @@ def make_thumbnail(folder, video_name, topic):
     return None
 
 
-def make_video(topic):
-    draft, final = str(uuid.uuid4()), str(uuid.uuid4())
-    # Step 1: script, voice and caption timing.
-    print("##STEP script", flush=True)
-    run_cli(draft, ["--video-subject", topic, "--video-script-prompt", SCRIPT_RULES,
-                    "--subtitle-enabled", "--stop-at", "subtitle"])
-    with open(task_path(draft, "script.json"), encoding="utf-8") as f:
-        script = json.load(f)["script"]
+def valid_draft(draft):
+    try:
+        with open(task_path(draft, "script.json"), encoding="utf-8") as f:
+            script = json.load(f)["script"]
+    except (OSError, ValueError, KeyError):
+        return ""
     srt = task_path(draft, "subtitle.srt")
-    if not script.strip() or not os.path.isfile(srt) or os.path.getsize(srt) == 0:
-        raise RuntimeError("Script ya captions nahi bane")
+    return script if script.strip() and os.path.isfile(srt) and os.path.getsize(srt) > 0 else ""
+
+
+def make_video(topic, job=None, script=None):
+    """Script -> voice -> clips -> captions. With a job, finished steps are reused after a restart."""
+    mod = job_mod() if job else None
+    rec = (mod.get(job) if mod else None) or {}
+    voice = current_voice()
+    # Step 1: script, voice and caption timing.
+    draft, script_text, fresh = rec.get("draft_id") or "", "", False
+    if script is None and draft and rec.get("voice") == voice:
+        script_text = valid_draft(draft)
+    if script_text:
+        print("##STEP script", flush=True)
+        print("Pichla script aur voice mil gaye, wahi use ho rahe hain.", flush=True)
+        jobs_event(job, "script", "reused", "Pichla script/voice dobara use hua")
+    else:
+        fresh = True
+        draft = str(uuid.uuid4())
+        known = script or rec.get("script") or ""
+        jobs_update(job, draft_id=draft, final_id="", voice=voice, stage="script")
+        print("##STEP script", flush=True)
+        if known.strip():
+            args = ["--video-subject", topic, "--video-script", known, "--subtitle-enabled", "--stop-at", "subtitle"]
+        else:
+            args = ["--video-subject", topic, "--video-script-prompt", script_rules(),
+                    "--subtitle-enabled", "--stop-at", "subtitle"]
+        run_cli(draft, args)
+        script_text = valid_draft(draft)
+        if not script_text:
+            raise RuntimeError("Script ya captions nahi bane")
+        jobs_update(job, script=script_text)
+        jobs_event(job, "script", "done", f"Script taiyar ({voice})")
+    srt = task_path(draft, "subtitle.srt")
     # Step 2: same script and voice, video without the app's captions.
+    final = "" if fresh else (rec.get("final_id") or "")
+    videos = glob.glob(task_path(final, "final-*.mp4")) if final else []
+    picks, pick_data = clip_picks()
     print("##STEP video", flush=True)
-    run_cli(final, ["--video-subject", topic, "--video-script", script,
-                    "--video-source", STATE["video_source"], "--video-aspect", "9:16",
-                    "--bgm-type", "none", "--no-subtitle-enabled"])
-    videos = glob.glob(task_path(final, "final-*.mp4"))
-    if not videos:
-        raise RuntimeError("Video nahi bani")
-    print("##STEP captions", flush=True)
+    if videos:
+        print("Pichli video clips mil gayi, wahi use ho rahi hain.", flush=True)
+        jobs_event(job, "video", "reused", "Pichli video use hui")
+    else:
+        final = str(uuid.uuid4())
+        jobs_update(job, final_id=final, stage="video")
+        args = ["--video-subject", topic, "--video-script", script_text, "--video-aspect", "9:16",
+                "--bgm-type", "none", "--no-subtitle-enabled"]
+        if picks:
+            print(f"Clip Finder ki {len(picks)} chuni hui clips use ho rahi hain.", flush=True)
+            args += ["--video-source", "local", "--video-materials", ",".join(picks),
+                     "--video-concat-mode", "sequential"]
+        else:
+            args += ["--video-source", STATE["video_source"]]
+            from app.config import config
+            if config.app.get("auto_match_script"):
+                args += ["--match-materials-to-script"]
+        from app.config import config as _cfg
+        mode = _cfg.app.get("auto_transition") or "none"
+        if mode != "none":
+            args += ["--video-transition-mode", mode]
+        run_cli(final, args)
+        videos = glob.glob(task_path(final, "final-*.mp4"))
+        if not videos:
+            raise RuntimeError("Video nahi bani")
+        jobs_event(job, "video", "done", "Clips jud gayi")
+        if picks and pick_data.get("mode", "once") == "once":
+            try:
+                with open(os.path.join(ROOT, "clip_picks.json"), "w", encoding="utf-8") as f:
+                    json.dump({**pick_data, "files": [], "enabled": False}, f, ensure_ascii=False)
+            except OSError:
+                pass
     folder = task_path(final)
-    shutil.copy(srt, os.path.join(folder, "captions.srt"))
-    burn_captions(folder, os.path.basename(videos[0]), "captions.srt", "upload.mp4")
+    final_file = os.path.join(folder, "upload.mp4")
+    print("##STEP captions", flush=True)
+    if os.path.isfile(final_file) and not fresh and rec.get("stage") in ("upload",):
+        print("Captions wali video pehle se taiyar hai.", flush=True)
+    else:
+        shutil.copy(srt, os.path.join(folder, "captions.srt"))
+        try:
+            burn_captions(folder, os.path.basename(videos[0]), "captions.srt", "upload.mp4")
+        except Exception as exc:
+            # Backup: a video without captions is better than no video.
+            print(f"Captions nahi lag paye ({type(exc).__name__}). Backup: bina captions ki video banti hai.", flush=True)
+            tool_event("captions:ffmpeg-ass", "error", str(exc))
+            burn_captions(folder, os.path.basename(videos[0]), "captions.srt", "upload.mp4", captions=False)
+            tool_event("captions:no-captions-backup", "switched", "captions ke bina video banai")
+            jobs_event(job, "captions", "switched", "Captions nahi lage, bina captions ki video")
+        else:
+            tool_event("captions:ffmpeg-ass", "ok", "captions lage")
     make_thumbnail(folder, "upload.mp4", topic)
-    return os.path.join(folder, "upload.mp4"), script
+    write_pack(folder, topic, script_text)
+    jobs_update(job, video=final_file, stage="upload")
+    jobs_event(job, "captions", "done", "Video upload ke liye taiyar")
+    return final_file, script_text
 
 
 def upload(video, topic, script, only_platforms=None):
     from app.config import config
     from app.services.upload_post import upload_post_service
 
-    title = f"{topic[:90]} #Shorts"
-    # Upload-Post uses the main title as the Instagram caption.
-    caption = f"{topic}\n\n#Reels #Hindi #AI #TechTips #TechSamjho"
+    title, caption, description = texts(topic, script)
     platforms = only_platforms or config.app.get("auto_platforms", ["youtube", "instagram"])
     thumb = os.path.join(os.path.dirname(video), "thumbnail.jpg")
     extra_thumb = {"thumbnail_path": thumb} if config.app.get("auto_thumbnail") and os.path.isfile(thumb) else {}
@@ -504,11 +698,138 @@ def upload(video, topic, script, only_platforms=None):
         youtube_extra={
             **extra_thumb,
             "youtube_title": title,
-            "youtube_description": f"{script}\n\n#Shorts",
+            "youtube_description": description,
             "privacyStatus": config.app.get("auto_youtube_privacy", "private"),
             "tags": ["Shorts", "Hindi", "TechSamjho"],
         },
     )
+
+
+def failed_platforms(text):
+    found = re.search(r"failed or skipped platforms: ([^|]+)", str(text))
+    if not found:
+        return None
+    only = [re.sub(r"\s*\(.*?\)", "", x).strip().lower() for x in found.group(1).split(",")]
+    return [x for x in only if x] or None
+
+
+def guarded_upload(job, video, topic, script, only=None):
+    """Upload once. The intent is written down BEFORE sending, so a crash in between is never
+    repeated automatically (that could post the same video twice)."""
+    mod = job_mod() if job else None
+    if mod:
+        rec = mod.get(job) or {}
+        if rec.get("upload_state") == "success":
+            return {"success": True, "note": "already uploaded"}
+        if rec.get("upload_state") == "started":
+            return {"success": False, "unclear": True,
+                    "error": "Pichla upload beech mein ruka tha, nateeja pata nahi. Double post na ho isliye "
+                             "dobara nahi bheja. YouTube/Instagram dekho, phir Jobs page par batao."}
+        jobs_update(job, upload_state="started", stage="upload", status="running")
+        jobs_event(job, "upload", "start", "Upload shuru")
+    try:
+        result = upload(video, topic, script, only)
+    except Exception as exc:
+        jobs_event(job, "upload", "unclear", f"Upload ke dauran error: {exc}")
+        jobs_update(job, status="needs_check", upload_note=redact(str(exc))[:300])
+        return {"success": False, "unclear": True, "error": f"{exc} | KYA KARNA HAI: {diagnose(exc)[1]}"}
+    if result.get("success"):
+        jobs_update(job, upload_state="success", status="uploaded", error="")
+        jobs_event(job, "upload", "done", "Upload ho gaya")
+    else:
+        jobs_update(job, upload_state="failed", status="failed", upload_note=redact(str(result.get("error")))[:400],
+                    error=redact(str(result.get("error")))[:300])
+        jobs_event(job, "upload", "error", result.get("error"))
+    return result
+
+
+def finish_upload(job, video, topic, result):
+    """History, links and tool status after an upload attempt (shared by every path)."""
+    status = "UPLOADED" if result.get("success") else f"UPLOAD_FAILED: {result.get('error')}"
+    tool_event("upload:upload-post", "ok" if result.get("success") else "error",
+               "uploaded" if result.get("success") else str(result.get("error")))
+    links = find_links(result) if result.get("success") else {}
+    if links:
+        with open(UPLOADS, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"video": video, "topic": topic, "links": links}, ensure_ascii=False) + "\n")
+        print("Links:", ", ".join(f"{k}: {v}" for k, v in links.items()))
+    log_history(topic, status, video)
+    if not result.get("success"):
+        print("Upload fail:", explain_upload_error(result.get("error")))
+        pack = os.path.join(os.path.dirname(video), "upload_pack.txt")
+        if os.path.isfile(pack):
+            print("Backup: video aur upload_pack.txt (title/caption) is folder mein hain, haath se bhi upload kar sakte ho:",
+                  os.path.dirname(video))
+    print(status)
+    return status
+
+
+def history_rows():
+    return [line.split("\t") for line in read_lines(HISTORY)]
+
+
+def revoice(task_id):
+    """Same topic and script, new voice: a fresh video is made. Nothing is uploaded."""
+    mod = job_mod()
+    row = mod.by_final(task_id) if mod else None
+    script, topic = (row or {}).get("script") or "", (row or {}).get("topic") or ""
+    if not script:
+        try:
+            with open(task_path(task_id, "script.json"), encoding="utf-8") as f:
+                script = json.load(f).get("script", "")
+        except (OSError, ValueError):
+            script = ""
+    if not topic:
+        topic = next((r[-1] for r in reversed(history_rows()) if len(r) >= 4 and task_id in r[2]), "")
+    if not script.strip() or not topic:
+        print("Is video ka script/topic record nahi mila (ye video job-record shuru hone se pehle ki hai). "
+              "Voice Studio se voice badlo aur naya video banao.")
+        return 1
+    if not preflight():
+        return 1
+    reset_to_primary()
+    print("##STEP topic")
+    print(f"Topic: {topic} | Nayi voice: {current_voice()}", flush=True)
+    job = mod.create(topic, source="revoice", voice=current_voice()) if mod else None
+    try:
+        video, script = with_retries(topic, job=job, script=script)
+    except Exception as exc:
+        jobs_update(job, status="failed", error=redact(str(exc))[:300])
+        print(f"Video nahi bani: {exc}")
+        return 1
+    jobs_update(job, status="ready")
+    log_history(topic, "VIDEO_READY", video)
+    print("Nayi voice wali video taiyar hai (upload nahi hui). Videos page se dekho aur upload karo.")
+    print("Video file:", video)
+    return 0
+
+
+def upload_existing(task_id):
+    """Upload one finished video chosen in the Videos page (never one that is already online)."""
+    video = task_path(task_id, "upload.mp4")
+    if not os.path.isfile(video):
+        print("Video file nahi mili.")
+        return 1
+    rows = history_rows()
+    if any(len(r) >= 4 and r[1] == "UPLOADED" and task_id in r[2] for r in rows):
+        print("Ye video pehle hi upload ho chuki hai. Dobara bhejne se double post ho jati.")
+        return 1
+    mod = job_mod()
+    row = mod.by_final(task_id) if mod else None
+    topic = (row or {}).get("topic") or next((r[-1] for r in reversed(rows) if len(r) >= 4 and task_id in r[2]), "")
+    script = (row or {}).get("script") or topic
+    if not topic:
+        print("Is video ka topic record nahi mila, isliye upload nahi kar raha.")
+        return 1
+    if not preflight():
+        return 1
+    job = row["id"] if row else None
+    if job and row.get("upload_state") == "failed":
+        jobs_update(job, upload_state="none")  # the earlier attempt definitely failed
+    print("##STEP upload", flush=True)
+    result = guarded_upload(job, video, topic, script)
+    status = finish_upload(job, video, topic, result)
+    return 0 if status == "UPLOADED" else 1
 
 
 def reupload():
@@ -522,28 +843,17 @@ def reupload():
         print("Video file nahi mili:", video)
         return 1
     # If only some platforms failed, retry just those so nothing is posted twice.
-    only = None
-    found = re.search(r"failed or skipped platforms: ([^|]+)", rows[-1][1])
-    if found:
-        only = [re.sub(r"\s*\(.*?\)", "", x).strip().lower() for x in found.group(1).split(",")]
-        only = [x for x in only if x] or None
-        if only:
-            print("Sirf ye platform dobara try honge:", ", ".join(only))
-    try:
-        result = upload(video, topic, topic, only)
-    except Exception as exc:
-        result = {"success": False, "error": f"{exc} | KYA KARNA HAI: {diagnose(exc)[1]}"}
-    status = "UPLOADED" if result.get("success") else f"UPLOAD_FAILED: {result.get('error')}"
-    tool_event("upload:upload-post", "ok" if result.get("success") else "error",
-               "uploaded" if result.get("success") else str(result.get("error")))
-    links = find_links(result) if result.get("success") else {}
-    if links:
-        with open(UPLOADS, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"video": video, "topic": topic, "links": links}, ensure_ascii=False) + "\n")
-        print("Links:", ", ".join(f"{k}: {v}" for k, v in links.items()))
-    log_history(topic, status, video)
-    print(status)
-    return 0 if result.get("success") else 1
+    only = failed_platforms(rows[-1][1])
+    if only:
+        print("Sirf ye platform dobara try honge:", ", ".join(only))
+    mod = job_mod()
+    row = mod.by_video(video) if mod else None
+    job = row["id"] if row else None
+    if job:  # the user asked for this retry, so an earlier unclear attempt may be repeated
+        jobs_update(job, upload_state="none")
+    result = guarded_upload(job, video, topic, (row or {}).get("script") or topic, only)
+    status = finish_upload(job, video, topic, result)
+    return 0 if status == "UPLOADED" else 1
 
 
 def preflight():
@@ -590,6 +900,10 @@ def main():
         return refill_command()
     if "--reupload" in sys.argv:
         return reupload()
+    if "--revoice" in sys.argv:
+        return revoice(sys.argv[sys.argv.index("--revoice") + 1])
+    if "--upload-video" in sys.argv:
+        return upload_existing(sys.argv[sys.argv.index("--upload-video") + 1])
     if "--setup" in sys.argv:
         setup()
         return 0
@@ -599,15 +913,47 @@ def main():
     if not preflight():
         return 1
     reset_to_primary()
-    topics = read_lines(TOPICS)
-    if not topics:
+    mod = job_mod()
+    if mod:
         try:
-            topics = refill_topics()
-        except Exception as exc:
-            log_history("-", f"TOPICS_FAILED: {exc} | {diagnose(exc)[1]}")
-            print(exc, "->", diagnose(exc)[1])
-            return 1
-    topic = topics[0]
+            for _ in mod.recover():
+                print("Pichla run beech mein ruk gaya tha: wahi kaam aage se chalega.")
+            for row in mod.unclear_uploads():
+                print(f"DHYAN: '{row['topic']}' ka upload ruka tha aur nateeja pata nahi. Pehle YouTube/Instagram "
+                      "check karo, phir Jobs page par batao. Ye dobara apne aap nahi bheja jayega.")
+        except Exception:
+            mod = None
+    topics = read_lines(TOPICS)
+    rec = None
+    if "--resume" in sys.argv:
+        rec = mod.find_resumable(None) if mod else None
+        if not rec:
+            print("Aisa koi adhura kaam nahi mila jo aage chalaya ja sake.")
+            return 0
+        topic = rec["topic"]
+    else:
+        if not topics:
+            try:
+                topics = refill_topics()
+            except Exception as exc:
+                log_history("-", f"TOPICS_FAILED: {exc} | {diagnose(exc)[1]}")
+                print(exc, "->", diagnose(exc)[1])
+                return 1
+        topic = topics[0]
+        rec = mod.find_resumable(topic) if mod else None
+    job = None
+    if mod:
+        try:
+            if rec:
+                job = rec["id"]
+                mod.update(job, status="running", error="")
+                mod.bump_attempt(job)
+                mod.event(job, rec.get("stage") or "", "resume", "Adhura kaam aage se shuru")
+                print(f"Adhura kaam mila ({rec.get('stage')} step se): pehle ka kaam dobara nahi hoga.")
+            else:
+                job = mod.create(topic, voice=current_voice())
+        except Exception:
+            job = None
     print("##STEP topic", flush=True)
     print("Topic:", topic, flush=True)
     try:
@@ -615,27 +961,23 @@ def main():
     except Exception:
         pass
     try:
-        video, script = with_retries(topic)
+        video, script = with_retries(topic, job=job)
     except Exception as exc:
+        jobs_update(job, status="failed", error=redact(str(exc))[:300])
         log_history(topic, f"VIDEO_FAILED: {exc}")
         print(f"Video fail hui, topic list mein hi hai: {exc}")
         return 1
     # Drop the topic before uploading: an unclear upload result must never post twice.
-    write_lines(TOPICS, topics[1:])
+    write_lines(TOPICS, [t for t in read_lines(TOPICS) if t != topic])
     print("##STEP upload", flush=True)
-    try:
-        result = upload(video, topic, script)
-    except Exception as exc:
-        result = {"success": False, "error": f"{exc} | KYA KARNA HAI: {diagnose(exc)[1]}"}
+    only = failed_platforms(rec.get("upload_note")) if rec and rec.get("upload_state") == "failed" else None
+    result = guarded_upload(job, video, topic, script, only)
     if not result.get("success"):
         # Unclear upload results are never retried automatically: that could post twice.
-        print("Upload fail:", explain_upload_error(result.get("error")))
-        print("Upload fail. Video file safe hai, dobara upload ke liye UPLOAD_AGAIN.bat chalao.")
-    status = "UPLOADED" if result.get("success") else f"UPLOAD_FAILED: {result.get('error')}"
-    log_history(topic, status, video)
-    print(status)
+        print("Upload fail. Video file safe hai, dobara upload ke liye UPLOAD_AGAIN ya Studio ka button dabao.")
+    status = finish_upload(job, video, topic, result)
     print("Video file:", video)
-    return 0 if result.get("success") else 1
+    return 0 if status == "UPLOADED" else 1
 
 
 if __name__ == "__main__":

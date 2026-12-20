@@ -1,0 +1,30 @@
+<section class="page" id="page-voice">
+  <div class="card">
+    <h2>Voice Studio</h2>
+    <p class="sub">Pehle sunke dekho, phir chuno. Chuni hui voice agle sabhi videos mein use hogi. Pitch (awaaz ki oonchai) aur alag-alag shabdon ka uchcharan abhi supported nahi hai: ye video engine sirf speed aur volume deta hai.</p>
+    <div class="row">
+      <div><label class="f">Kya sunna hai</label>
+        <div class="seg" id="vSrc"><button data-s="sample" class="on">Sample line</button><button data-s="script">Meri latest video script</button><button data-s="text">Apna text</button></div></div>
+      <div class="grow"></div>
+      <div><span class="muted">Abhi chuni hui:</span> <b id="vNow"></b></div>
+    </div>
+    <textarea class="in" id="vText" hidden maxlength="400" style="min-height:84px;margin-top:10px" placeholder="Yahan koi bhi line likho (400 akshar tak). Hindi Devanagari mein ya English mein."></textarea>
+    <div class="grid g2" style="margin-top:14px">
+      <div><label class="f" for="vRate">Bolne ki speed: <span id="vRateV"></span></label><input type="range" id="vRate" min="0.7" max="1.5" step="0.05" value="1" style="width:100%"></div>
+      <div><label class="f" for="vVol">Volume: <span id="vVolV"></span></label><input type="range" id="vVol" min="0.5" max="1.5" step="0.05" value="1" style="width:100%"></div>
+    </div>
+    <div class="tools" style="margin-top:14px">
+      <div class="seg" id="vLang"><button data-v="" class="on">Sab</button><button data-v="Hindi">Hindi</button><button data-v="Indian English">Indian English</button><button data-v="English">English</button></div>
+      <div class="seg" id="vGen"><button data-v="" class="on">Male + Female</button><button data-v="Male">Male</button><button data-v="Female">Female</button></div>
+      <input class="in" id="vFind" placeholder="Style dhundo (news, energetic, friendly...)" style="max-width:260px">
+    </div>
+    <div class="hint" id="vErr" hidden></div>
+    <div id="vList" class="grid g3"></div>
+    <div class="savebar"><button class="btn pri" id="vSave">Ye voice save karo</button><span class="muted" id="vNote"></span></div>
+  </div>
+  <div class="card">
+    <h2>Bani hui video ki voice badlo</h2>
+    <p class="sub">Video banne ke baad bhi voice badal sakte ho. Isse wahi script aur topic dobara naye video ke roop mein banta hai, chuni hui voice ke saath. Purani video delete nahi hoti. Upload tab hi hoga jab tum Videos page se karoge.</p>
+    <div id="vRevo"></div>
+  </div>
+</section>

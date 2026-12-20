@@ -1,0 +1,15 @@
+<div class="card" id="brandCard" hidden>
+  <h2>App ka naam aur icon</h2>
+  <p class="sub">Yahin se app ka naam aur icon badal sakte ho. Naam sidebar, window title aur desktop shortcut par dikhega.</p>
+  <div class="row" style="align-items:flex-end">
+    <img id="brandPrev" src="/logo.png" alt="" style="width:64px;height:64px;border-radius:16px;border:1px solid var(--line2)">
+    <div class="grow"><label class="f" for="brandNameIn">App ka naam</label><input class="in" id="brandNameIn" maxlength="30" autocomplete="off"></div>
+    <button class="btn sm" id="brandNameSave">Naam badlo</button>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <input type="file" id="brandFile" accept="image/png,image/jpeg,image/webp" hidden>
+    <button class="btn sm" id="brandIconPick">Naya icon chuno (PNG / JPG)</button>
+    <button class="btn sm" id="brandIconReset">Purana icon wapas</button>
+    <span class="muted" id="brandNote" style="font-size:12.5px">Square image sabse acchi rehti hai (kam se kam 64x64). Baki hissa apne aap kat jata hai.</span>
+  </div>
+</div>

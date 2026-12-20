@@ -1,0 +1,51 @@
+<section class="page" id="page-editor">
+  <div class="card">
+    <div class="row"><div class="grow"><label class="f" for="edSel">Kaunsi video edit karni hai</label><select class="in" id="edSel"></select></div></div>
+    <div class="hint" id="edMsg" hidden></div>
+  </div>
+  <div id="edBody" hidden>
+    <div class="grid" style="grid-template-columns:minmax(260px,340px) 1fr;align-items:start">
+      <div class="card" style="position:sticky;top:0">
+        <div id="edStage" style="position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:9/16">
+          <video id="edVid" playsinline controls style="width:100%;height:100%;object-fit:contain"></video>
+          <div id="edCap" style="position:absolute;left:4%;right:4%;text-align:center;color:#fff;font-weight:700;text-shadow:0 0 4px #000,0 0 4px #000,0 0 4px #000;pointer-events:none"></div>
+          <div id="edTit" style="position:absolute;left:4%;right:4%;text-align:center;color:#ffe500;font-weight:800;text-shadow:0 0 4px #000,0 0 4px #000;pointer-events:none"></div>
+        </div>
+        <audio id="edMus" loop></audio>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">Preview andaza hai (rang aur caption ki jagah). Asli nateeja render ke baad dekho.</p>
+      </div>
+      <div>
+        <div class="card"><h2>Timeline: kato, hatao, order badlo</h2>
+          <p class="sub">Strip par click karke wahan jao. "Yahan se kato" dabao to hissa do tukdon mein bat jata hai; jo tukda nahi chahiye use hata do.</p>
+          <div id="edTl" style="position:relative;height:64px;border-radius:10px;overflow:hidden;background:#0b0d19 center/100% 100% no-repeat;cursor:pointer;border:1px solid var(--line2)"><div id="edSegs"></div><div id="edHead" style="position:absolute;top:0;bottom:0;width:2px;background:var(--acc);pointer-events:none"></div></div>
+          <div class="row" style="margin-top:8px"><span class="muted" id="edTime">0.0 / 0.0 sec</span><button class="btn sm" id="edSplit">Yahan se kato</button><span class="muted" id="edTotal"></span></div>
+          <div id="edSegList" style="margin-top:8px"></div></div>
+        <div class="card"><h2>Rang aur awaaz</h2>
+          <div class="grid g3">
+            <div><label class="f">Brightness <span id="vb"></span></label><input type="range" id="edB" min="-0.3" max="0.3" step="0.02" value="0" style="width:100%"></div>
+            <div><label class="f">Contrast <span id="vc"></span></label><input type="range" id="edC" min="0.7" max="1.5" step="0.02" value="1" style="width:100%"></div>
+            <div><label class="f">Saturation <span id="vs"></span></label><input type="range" id="edS" min="0" max="2" step="0.05" value="1" style="width:100%"></div>
+            <div><label class="f">Voice volume <span id="vv"></span></label><input type="range" id="edV" min="0" max="2" step="0.05" value="1" style="width:100%"></div>
+            <div><label class="f">Fade in/out (sec) <span id="vf"></span></label><input type="range" id="edF" min="0" max="2" step="0.1" value="0" style="width:100%"></div>
+          </div></div>
+        <div class="card"><h2>Background music</h2>
+          <div class="row"><select class="in" id="edSong" style="max-width:260px"></select><div class="grow"><label class="f">Music volume <span id="vm"></span></label><input type="range" id="edMV" min="0" max="1" step="0.02" value="0.2" style="width:100%"></div></div></div>
+        <div class="card"><h2>Captions</h2><p class="sub" id="edCapNote">Captions video par chhapte hain; yahan size aur jagah badal sakte ho.</p>
+          <div class="row"><label class="toggle"><input type="checkbox" id="edCapOn" checked> Captions dikhao</label>
+            <div class="grow"><label class="f">Size <span id="vz"></span></label><input type="range" id="edCS" min="50" max="130" step="1" value="87" style="width:100%"></div>
+            <div class="seg" id="edCP"><button data-p="top">Upar</button><button data-p="middle">Beech</button><button data-p="bottom" class="on">Neeche</button></div></div></div>
+        <div class="card"><h2>Title text (animation ke saath)</h2>
+          <div class="row"><input class="in grow" id="edTT" maxlength="80" placeholder="Jaise: Ye jaanna zaroori hai!"><button class="btn sm" id="edTNow">Start = abhi ka time</button></div>
+          <div class="row" style="margin-top:8px"><div><label class="f">Start (sec)</label><input class="in" id="edTS" type="number" min="0" step="0.1" value="0" style="width:100px"></div>
+            <div><label class="f">Kitni der (sec)</label><input class="in" id="edTD" type="number" min="1" max="15" step="0.5" value="3" style="width:100px"></div>
+            <div><label class="f">Animation</label><select class="in" id="edTA"><option value="fade">Fade</option><option value="slide">Slide up</option><option value="pop">Pop</option></select></div>
+            <div><label class="f">Jagah</label><select class="in" id="edTP"><option value="top">Upar</option><option value="middle">Beech</option><option value="bottom">Neeche</option></select></div></div></div>
+        <div class="savebar"><button class="btn pri" id="edRender">Render karo (nayi file banegi)</button><div id="edProg" style="flex:1;max-width:260px;height:10px;background:#0b0d19;border-radius:6px;overflow:hidden" hidden><div id="edBar" style="height:100%;width:0;background:var(--grad)"></div></div><span class="muted" id="edNote"></span></div>
+        <div class="card"><h2>Bani hui edits</h2><div id="edList"></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="card"><h2>Agli sabhi videos ke liye: clips ke beech transition</h2>
+    <p class="sub">Ye video banate waqt clips ke jod par lagta hai (bani hui video par nahi). Naye videos par kaam karta hai.</p>
+    <div class="row"><select class="in" id="edTr" style="max-width:240px"></select><button class="btn sm" id="edTrSave">Save karo</button></div></div>
+</section>

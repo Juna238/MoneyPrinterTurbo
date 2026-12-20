@@ -1,0 +1,15 @@
+<section class="page" id="page-trending">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div><h2>Live trending topics</h2><p class="sub" style="margin:0">Asli public feeds se abhi ka data: Google Trends, Google News, Hacker News (aur YouTube agar Settings mein YouTube key ho). Scores andaza hain, bhavishyavani nahi.</p></div>
+      <div class="btns"><label class="chk"><input type="checkbox" id="trAuto" checked> Har 5 minute auto refresh</label><button class="btn pri sm" id="trRefresh">Abhi refresh karo</button></div>
+    </div>
+    <div class="row" style="margin-top:10px"><span class="muted" id="trUpdated">Abhi load nahi hua</span></div>
+    <div id="trSources" class="row" style="margin-top:8px"></div>
+    <div class="tools" style="margin-top:14px">
+      <div class="seg" id="trReg"><button data-v="" class="on">Sab</button><button data-v="India">India</button><button data-v="World">World</button><button data-v="Tech">Tech</button></div>
+      <label class="chk"><input type="checkbox" id="trSafe"> Sensitive topics chhupao (hatya, hadse, hamle...)</label>
+    </div>
+  </div>
+  <div id="trList"></div>
+</section>

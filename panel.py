@@ -14,12 +14,14 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import webbrowser
 from datetime import datetime
+from urllib.parse import parse_qsl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-APP_VERSION = "2.0"
+APP_VERSION = "2.1"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 os.chdir(ROOT)
@@ -28,8 +30,16 @@ if sys.stdout is None or sys.stderr is None:  # started without a console (short
 PORT = 8765
 URL = f"http://127.0.0.1:{PORT}/"
 RAW = "https://raw.githubusercontent.com/Juna238/MoneyPrinterTurbo/auto-upload/"
-UPDATE_FILES = ["auto.py", "panel.py", "app/services/upload_post.py"]
+STUDIO_FILES = ["studio/__init__.py", "studio/common.py", "studio/branding.py", "studio/voices.py",
+                "studio/trending.py", "studio/clips.py", "studio/analytics.py", "studio/jobs.py",
+                "studio/editor.py", "studio/ui/branding.html", "studio/ui/branding.js",
+                "studio/ui/voice.html", "studio/ui/voice.js", "studio/ui/trending.html", "studio/ui/trending.js",
+                "studio/ui/clips.html", "studio/ui/clips.js", "studio/ui/analytics.html", "studio/ui/analytics.js",
+                "studio/ui/editor.html", "studio/ui/editor.js", "studio/ui/jobs.html", "studio/ui/jobs.js"]
+UPDATE_FILES = ["auto.py", "panel.py", "app/services/upload_post.py"] + STUDIO_FILES
+OPTIONAL_FILES = set(STUDIO_FILES)  # a missing optional file only switches that feature off
 TASK_NAME = "TechSamjho Daily"
+MEDIA_HOSTS = "https://cdn.pixabay.com https://i.vimeocdn.com https://player.vimeo.com https://static.pexels.com https://yt3.ggpht.com https://i.ytimg.com"
 RUN = {"proc": None, "log": [], "kind": "", "step": "", "code": None, "started": 0, "stopped": False}
 LIVE = {"clients": 0, "ever": False, "zero_since": time.time()}
 LOCK = threading.Lock()
@@ -100,13 +110,28 @@ def tool_chains():
         ("Video clips", [
             ("Pixabay", "clips:pixabay", has(a.get("pixabay_api_keys")), "Primary"),
             ("Coverr", "clips:coverr", has(a.get("coverr_api_keys")), "Backup")], ""),
-        ("Voice", [("Microsoft Edge voice", "voice:edge-tts", True, "Primary")],
-         "No backup voice yet. If it fails, the job stops with a clear error."),
-        ("Captions, loudness and thumbnail", [("FFmpeg (built in)", "ffmpeg", True, "Primary")],
+        ("Voice", voice_rows(a, has),
+         "Chosen in Voice Studio. If it fails, the next one is used and the job continues."),
+        ("Captions", [("FFmpeg captions (built in)", "captions:ffmpeg-ass", True, "Primary"),
+                      ("Video without captions", "captions:no-captions-backup", True, "Backup")],
          "Runs on this computer. No online limit."),
-        ("Upload", [("Upload-Post (YouTube + Instagram)", "upload:upload-post", has(a.get("upload_post_api_key")), "Primary")],
-         "No backup uploader yet. Free plan: 10 uploads per month."),
+        ("Thumbnail", [("FFmpeg frame + headline", "ffmpeg", True, "Primary")],
+         "Never blocks a video: if it fails the video is still made."),
+        ("Upload", [("Upload-Post (YouTube + Instagram)", "upload:upload-post", has(a.get("upload_post_api_key")), "Primary"),
+                    ("Manual upload pack (video + title/caption file)", "upload:manual-pack", True, "Backup")],
+         "A second online uploader needs its own YouTube/Instagram login, so the backup is a ready folder you can post by hand. "
+         "Free Upload-Post plan: 10 uploads per month."),
     ]
+
+
+def voice_rows(a, has):
+    sel = a.get("auto_voice") or "hi-IN-MadhurNeural-Male"
+    alts = ["en-IN-NeerjaNeural-Female", "en-IN-PrabhatNeural-Male"] if sel.startswith("en-") else \
+        ["hi-IN-SwaraNeural-Female", "hi-IN-MadhurNeural-Male"]
+    rows = [(sel, "voice:" + sel, True, "Primary")] + [(v, "voice:" + v, True, "Backup") for v in alts if v != sel]
+    if has(a.get("gemini_api_key")) and not sel.startswith("gemini:"):
+        rows.append(("Gemini speech (Puck)", "voice:gemini:Puck-Upbeat", True, "Backup"))
+    return rows
 
 
 def tools_info():
@@ -231,8 +256,19 @@ def pump(proc):
         RUN["log"].append("--- Roka gaya ---" if RUN["stopped"] else f"--- Khatam (code {proc.returncode}) ---")
 
 
-def start(action):
-    flags = {"make": [], "reupload": ["--reupload"], "refill": ["--refill"]}
+def start(action, data=None):
+    data = data or {}
+    flags = {"make": [], "reupload": ["--reupload"], "refill": ["--refill"], "resume": ["--resume"]}
+    if action == "upload_video":
+        task = str(data.get("id", ""))
+        if not TASK_ID.match(task):
+            return False
+        flags["upload_video"] = ["--upload-video", task]
+    if action == "revoice":
+        task = str(data.get("id", ""))
+        if not TASK_ID.match(task):
+            return False
+        flags["revoice"] = ["--revoice", task]
     if action not in flags:
         return False
     with LOCK:
@@ -311,9 +347,16 @@ def schedule_remove():
 def make_shortcut():
     if os.name != "nt":
         return {"ok": False, "error": "Shortcut sirf Windows par banta hai"}
-    ico = os.path.join(ROOT, "techsamjho.ico")
-    with open(ico, "wb") as f:
-        f.write(base64.b64decode(ICON_B64))
+    try:
+        from studio import branding as _b
+        ico = _b.icon_file()
+    except Exception:
+        ico = None
+    if not ico:
+        ico = os.path.join(ROOT, "techsamjho.ico")
+        with open(ico, "wb") as f:
+            f.write(base64.b64decode(ICON_B64))
+    name = re.sub(r'[\\/:*?"<>|]', "", brand()["name"]).strip() or "TechSamjho Studio"
     pythonw = os.path.join(ROOT, ".venv", "Scripts", "pythonw.exe")
     if os.path.isfile(pythonw):
         target, args = pythonw, '"' + os.path.join(ROOT, "panel.py") + '"'
@@ -323,13 +366,35 @@ def make_shortcut():
     def q(x):
         return "'" + x.replace("'", "''") + "'"
 
-    ps = ("$d=[Environment]::GetFolderPath('Desktop');$p=Join-Path $d 'TechSamjho.lnk';"
+    ps = ("$d=[Environment]::GetFolderPath('Desktop');$p=Join-Path $d " + q(name + ".lnk") + ";"
           "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);"
           f"$s.TargetPath={q(target)};$s.Arguments={q(args)};$s.WorkingDirectory={q(ROOT)};"
-          f"$s.IconLocation={q(ico)};$s.Description='TechSamjho Shorts Studio';$s.Save();Write-Output $p")
+          f"$s.IconLocation={q(ico)};$s.Description=" + q(name) + ";$s.Save();Write-Output $p")
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
                        capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW)
-    return {"ok": r.returncode == 0, "path": r.stdout.strip(), "error": r.stderr.strip()[:300]}
+    path = r.stdout.strip()
+    if r.returncode == 0 and path:
+        try:
+            from studio import common
+            store = common.load_json("studio.json", {})
+            old = store.get("shortcut")
+            if old and old != path and os.path.isfile(old):
+                os.remove(old)  # renamed app: remove the old-name shortcut
+            store["shortcut"] = path
+            common.save_json("studio.json", store)
+        except Exception:
+            pass
+    return {"ok": r.returncode == 0, "path": path, "error": r.stderr.strip()[:300]}
+
+
+def refresh_shortcut():
+    """After a rename or icon change, rebuild the desktop shortcut if one was made before."""
+    try:
+        from studio import common
+        if os.name == "nt" and common.load_json("studio.json", {}).get("shortcut"):
+            make_shortcut()
+    except Exception:
+        pass
 
 
 def open_folder(which, task=""):
@@ -366,6 +431,8 @@ def self_update():
                 compile(data.decode("utf-8"), name, "exec")
             fetched[name] = data
         except Exception as exc:
+            if name in OPTIONAL_FILES and "404" in str(exc):
+                continue
             errors.append(f"{name}: {exc}")
     if errors:  # all or nothing, so a half-updated app is never left behind
         return {"ok": False, "error": " | ".join(errors)}
@@ -377,6 +444,7 @@ def self_update():
         except OSError:
             same = False
         if not same:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path + ".new", "wb") as f:
                 f.write(data)
             os.replace(path + ".new", path)
@@ -421,8 +489,76 @@ def state():
         "stats": {"uploaded": len(done), "failed": len(failed_topics), "topics_left": len(topics),
                   "can_reupload": can_re},
         "last": last, "videos": safe(errors, "videos", lambda: videos_list(history), []), "root": ROOT,
-        "version": APP_VERSION, "disk_gb": free_gb(), "windows": os.name == "nt", "errors": errors,
+        "version": APP_VERSION, "disk_gb": free_gb(), "windows": os.name == "nt",
+        "errors": errors + STUDIO["problems"], "studio": STUDIO["mods"], "brand": brand(),
     }
+
+
+MOD_GET, MOD_POST, STUDIO = {}, {}, {"mods": [], "problems": [], "pages": "", "scripts": ""}
+
+
+def load_studio():
+    """Studio features live in the studio/ folder. If one is missing or broken the rest still work."""
+    import importlib
+    for name in ("branding", "voices", "trending", "clips", "analytics", "jobs", "editor"):
+        if not os.path.isfile(os.path.join(ROOT, "studio", name + ".py")):
+            continue
+        try:
+            mod = importlib.import_module("studio." + name)
+            MOD_GET.update(getattr(mod, "GET", {}))
+            MOD_POST.update(getattr(mod, "POST", {}))
+            STUDIO["mods"].append(name)
+        except Exception as exc:
+            STUDIO["problems"].append(f"{name}: {type(exc).__name__}: {exc}"[:200])
+    pages, scripts = [], []
+    ui = os.path.join(ROOT, "studio", "ui")
+    for name in sorted(glob.glob(os.path.join(ui, "*.html"))):
+        pages.append(read(name))
+    for name in sorted(glob.glob(os.path.join(ui, "*.js"))):
+        scripts.append(read(name).replace("</script", "<\\/script"))
+    STUDIO["pages"] = "\n".join(pages)
+    STUDIO["scripts"] = "\n".join(f"<script>\n{x}\n</script>" for x in scripts)
+
+
+def bootstrap_studio():
+    """Older installs only have panel.py. Fetch any missing studio files once, quietly."""
+    if os.path.isfile(os.path.join(ROOT, "studio", "__init__.py")):
+        return  # already installed; the Update button keeps it current
+    for name in STUDIO_FILES:
+        path = os.path.join(ROOT, *name.split("/"))
+        if os.path.isfile(path):
+            continue
+        try:
+            req = urllib.request.Request(RAW + name, headers={"User-Agent": "TechSamjho-panel"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = resp.read()
+            if not data.strip():
+                continue
+            if name.endswith(".py"):
+                compile(data.decode("utf-8"), name, "exec")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + ".new", "wb") as f:
+                f.write(data)
+            os.replace(path + ".new", path)
+        except urllib.error.HTTPError:
+            continue  # this file is not on GitHub (yet): that feature stays off
+        except Exception:
+            break  # no internet: try again next start
+
+
+def brand():
+    try:
+        from studio import branding
+        return branding.info()
+    except Exception:
+        return {"name": "TechSamjho Studio", "custom_icon": False}
+
+
+def render_page():
+    import html as _html
+    name = _html.escape(brand()["name"])
+    return (PAGE.replace("__APPNAME__", name).replace("<!--STUDIO_PAGES-->", STUDIO["pages"])
+            .replace("<!--STUDIO_SCRIPTS-->", STUDIO["scripts"]))
 
 
 class QuietServer(ThreadingHTTPServer):
@@ -479,21 +615,31 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local_only():
             return self.send_json({"error": "forbidden"}, 403)
         path, _, query = self.path.partition("?")
-        params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+        params = dict(parse_qsl(query, keep_blank_values=True))
         if path == "/":
             self.send_response(200)
-            body = PAGE.encode("utf-8")
+            body = render_page().encode("utf-8")
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                             "script-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'")
+                             "script-src 'self' 'unsafe-inline'; img-src 'self' data: " + MEDIA_HOSTS + "; "
+                             "media-src 'self' blob: " + MEDIA_HOSTS)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             return self.wfile.write(body)
-        if path == "/logo.png":
-            return self.send_bytes(base64.b64decode(LOGO_B64), "image/png")
-        if path == "/favicon.ico":
+        if path in ("/logo.png", "/favicon.ico"):
+            try:
+                from studio import branding
+                custom = branding.logo_bytes()
+            except Exception:
+                custom = None
+            if custom:
+                return self.send_bytes(custom, "image/png")
+            if path == "/logo.png":
+                return self.send_bytes(base64.b64decode(LOGO_B64), "image/png")
             return self.send_bytes(base64.b64decode(ICON_B64), "image/x-icon")
+        if path in MOD_GET:
+            return self.send_module(MOD_GET[path](params))
         if path == "/api/state":
             return self.send_json(state())
         if path == "/api/schedule":
@@ -512,6 +658,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/video":
             return self.video(params)
         self.send_json({"error": "not found"}, 404)
+
+    def send_module(self, result):
+        if isinstance(result, tuple):
+            return self.send_bytes(result[0], result[1])
+        return self.send_json(result)
 
     def alive(self):
         """Held open by the window; when it closes the panel knows it can stop."""
@@ -538,7 +689,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def video(self, params):
         task = params.get("id", "")
-        path = os.path.join(ROOT, "storage", "tasks", task, "upload.mp4")
+        name = params.get("f", "upload.mp4")
+        if not re.match(r"^(upload|upload-original|edit-\d+|final-[\w.-]+)\.mp4$", name):
+            return self.send_json({"error": "no video"}, 404)
+        path = os.path.join(ROOT, "storage", "tasks", task, name)
         if not TASK_ID.match(task) or not os.path.isfile(path):
             return self.send_json({"error": "no video"}, 404)
         size = os.path.getsize(path)
@@ -571,7 +725,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local_only():
             return self.send_json({"error": "forbidden"}, 403)
         length = int(self.headers.get("Content-Length", 0) or 0)
-        if length > 2_000_000:
+        if length > 8_000_000:
             return self.send_json({"error": "too large"}, 413)
         try:
             data = json.loads(self.rfile.read(length) or b"{}")
@@ -579,8 +733,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "bad json"}, 400)
         path = self.path
         try:
+            if path in MOD_POST:
+                result = MOD_POST[path](data)
+                if path.startswith("/api/branding") and isinstance(result, dict) and result.get("ok"):
+                    refresh_shortcut()
+                return self.send_module(result)
             if path == "/api/run":
-                ok = start(data.get("action", "make"))
+                ok = start(data.get("action", "make"), data)
                 return self.send_json({"ok": ok, "message": "" if ok else "Pehle se kaam chal raha hai"})
             if path == "/api/stop":
                 return self.send_json({"ok": stop_run()})
@@ -662,6 +821,8 @@ def watchdog():
 
 
 def main():
+    bootstrap_studio()
+    load_studio()
     server = None
     for _ in range(25):  # after a restart the old panel may need a moment to free the port
         try:
@@ -696,7 +857,7 @@ PAGE = r'''<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TechSamjho Studio</title>
+<title>__APPNAME__</title>
 <link rel="icon" href="/favicon.ico">
 <style>
 :root{
@@ -861,7 +1022,7 @@ dialog.player{max-width:430px;padding:12px}dialog.player video{width:100%;max-he
 <body>
 <div class="app">
   <aside class="side">
-    <div class="brand"><img src="/logo.png" alt=""><div><b>TechSamjho</b><small>Shorts Studio</small></div></div>
+    <div class="brand"><img src="/logo.png" id="brandImg" alt=""><div><b id="brandName">__APPNAME__</b><small>Shorts Studio</small></div></div>
     <nav class="nav" id="nav"></nav>
     <div class="side-foot">
       <div class="pill" id="runPill"><i class="dot"></i><span id="runText">Khali</span></div>
@@ -1001,6 +1162,8 @@ dialog.player{max-width:430px;padding:12px}dialog.player video{width:100%;max-he
         <div class="savebar"><button class="btn pri" id="saveSettings">Settings save karo</button><span class="muted" id="saveNote"></span></div>
       </section>
 
+      <!--STUDIO_PAGES-->
+
       <!-- HELP -->
       <section class="page" id="page-help">
         <div class="card"><h2>Kuch gadbad ho to</h2><p class="sub">Zyada tar errors khud theek ho jate hain. Na ho to ye dekho.</p>
@@ -1011,7 +1174,7 @@ dialog.player{max-width:430px;padding:12px}dialog.player video{width:100%;max-he
           <details><summary>Panel khulta nahi / window band</summary><div class="body"><ul><li>Desktop wale <b>TechSamjho</b> icon par double-click karo, ya <code>APP.bat</code> chalao.</li><li>Pehle ek window pehle se khuli ho to wahi khulegi.</li></ul></div></details>
         </div>
         <div class="card"><h2>Computer band ho tab phone se chalana</h2><p class="sub">PC band hone par ye panel nahi chal sakta. Uske liye GitHub ka cloud workflow hai.</p>
-          <ol style="margin:0;padding-left:20px;color:#c4c8e6"><li>GitHub repo → Settings → Secrets and variables → Actions → keys daalo: <code>GEMINI_API_KEY</code>, <code>PIXABAY_API_KEY</code>, <code>UPLOAD_POST_API_KEY</code>, <code>UPLOAD_POST_USER</code> (=default).</li><li>Settings → General → Default branch = <code>auto-upload</code>.</li><li>Phone par GitHub app → repo → Actions → <b>Make Short and upload</b> → Run workflow.</li><li>Video Artifacts mein <b>video-and-logs</b> se milegi.</li></ol></div>
+          <ol style="margin:0;padding-left:20px;color:#c4c8e6"><li>GitHub repo → Settings → Secrets and variables → Actions → keys daalo: <code>GEMINI_API_KEY</code>, <code>PIXABAY_API_KEY</code>, <code>UPLOAD_POST_API_KEY</code>, <code>UPLOAD_POST_USER</code> (=default).</li><li>Settings → General → Default branch = <code>auto-upload</code>.</li><li>Phone par GitHub app → repo → Actions → <b>Make Short and upload</b> → Run workflow (action: make / resume / refill).</li><li>Ya GitHub Pages se phone app: Settings → Pages → Branch <code>auto-upload</code>, folder <code>/docs</code> → Save. Phir wo link phone mein kholo aur 'Add to Home screen' karo.</li><li>Cloud har run ke baad topics, history aur adhure jobs <code>bot-data</code> branch mein save karta hai, isliye agla run shuru se nahi chalta.</li><li>Video Artifacts mein <b>video-and-logs</b> se milegi.</li></ol></div>
         <div class="card"><h2>Seedhe links</h2><div class="btns">
           <a class="btn sm" href="https://studio.youtube.com" target="_blank" rel="noopener">YouTube Studio</a>
           <a class="btn sm" href="https://www.instagram.com" target="_blank" rel="noopener">Instagram</a>
@@ -1046,12 +1209,22 @@ const PAGES=[
 let S=null, page="home", logMode="simple", histFilter="all", dirty={topics:false,settings:false}, offline=0, privacy="private";
 
 /* nav */
-$("#nav").innerHTML=PAGES.map(([id,name])=>`<a data-page="${id}" tabindex="0" role="link"><svg viewBox="0 0 24 24">${ICONS[id]}</svg><span>${name}</span><b class="n" hidden id="nav-${id}"></b></a>`).join("");
+const ORDER=["home","run","topics","trending","voice","clips","videos","editor","analytics","history","jobs","tools","settings","help"];
+const HOOKS={};
+function buildNav(){
+  PAGES.sort((a,b)=>ORDER.indexOf(a[0])-ORDER.indexOf(b[0]));
+  $("#nav").innerHTML=PAGES.map(([id,name])=>`<a data-page="${id}" tabindex="0" role="link"><svg viewBox="0 0 24 24">${ICONS[id]}</svg><span>${name}</span><b class="n" hidden id="nav-${id}"></b></a>`).join("");
+  $$("#nav a").forEach(a=>a.classList.toggle("on",a.dataset.page===page));
+}
+function registerPage(id,name,sub,icon,onShow){ if(PAGES.find(p=>p[0]===id)) return; PAGES.push([id,name,sub]); ICONS[id]=icon; HOOKS[id]=onShow; buildNav(); }
+buildNav();
 function go(id){ if(!PAGES.find(p=>p[0]===id)) id="home"; page=id; location.hash=id;
   $$(".page").forEach(p=>p.classList.toggle("on",p.id==="page-"+id));
   $$("#nav a").forEach(a=>a.classList.toggle("on",a.dataset.page===id));
   const meta=PAGES.find(p=>p[0]===id); $("#pageTitle").textContent=meta[1]; $("#pageSub").textContent=meta[2];
-  if(id==="settings") loadSchedule(); if(id==="tools") loadTools(); render(); }
+  if(id==="settings") loadSchedule(); if(id==="tools") loadTools();
+  if(HOOKS[id]) { try{ HOOKS[id](); }catch(e){ showBanner("Page error: "+(e.message||e)); } }
+  render(); }
 $("#nav").addEventListener("click",e=>{const a=e.target.closest("a");if(a)go(a.dataset.page)});
 $("#nav").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){const a=e.target.closest("a");if(a){e.preventDefault();go(a.dataset.page)}}});
 window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(h&&h!==page)go(h)});
@@ -1068,13 +1241,13 @@ function when(t){ if(!t) return ""; const d=new Date(t.replace(" ","T")); if(isN
   const now=new Date(), same=d.toDateString()===now.toDateString(), y=new Date(now-864e5).toDateString()===d.toDateString();
   const hm=d.toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"});
   return (same?"Aaj ":y?"Kal ":d.toLocaleDateString("en-IN",{day:"numeric",month:"short"})+", ")+hm; }
-function statusLabel(r){ return r.kind==="ok"?"Upload hua":({UPLOAD_FAILED:"Upload fail",VIDEO_FAILED:"Video fail",TOPICS_FAILED:"Topics fail"}[r.status]||r.status) }
+function statusLabel(r){ return r.kind==="ok"?"Upload hua":({UPLOAD_FAILED:"Upload fail",VIDEO_FAILED:"Video fail",TOPICS_FAILED:"Topics fail",VIDEO_READY:"Video taiyar (upload nahi)"}[r.status]||r.status) }
 
 /* stepper */
 const STEPS=[["topic","Topic chuna"],["script","Script + awaaz"],["video","Clips + video"],["captions","Hindi captions"],["upload","Upload"]];
 function stepperHTML(){
   const run=S.run, order=STEPS.map(s=>s[0]); let cur=order.indexOf(run.step), state=STEPS.map(()=>"");
-  const finished=!run.running&&run.code!==null, isMake=run.kind==="make";
+  const finished=!run.running&&run.code!==null, isMake=["make","resume","revoice"].includes(run.kind);
   let note="Abhi koi video nahi ban rahi. Upar wala button dabao.";
   if(run.kind&&!isMake){ note = run.kind==="refill"?"Naye topics ban rahe hain...":"Sirf upload ho raha hai...";
     if(run.kind==="refill"){state=state.map(()=>"")}
@@ -1092,7 +1265,7 @@ function render(){ if(!S) return;
   const run=S.run, st=S.stats;
   /* sidebar pill */
   const pill=$("#runPill"); pill.className="pill "+(run.running?"run":run.code===0&&run.kind?"ok":run.code?"bad":"");
-  $("#runText").textContent=run.running?({make:"Video ban rahi hai",reupload:"Upload ho raha hai",refill:"Topics ban rahe hain"}[run.kind]||"Chal raha hai"):"Khali";
+  $("#runText").textContent=run.running?({make:"Video ban rahi hai",resume:"Adhura kaam chal raha hai",revoice:"Nayi voice ki video ban rahi hai",upload_video:"Upload ho raha hai",reupload:"Upload ho raha hai",refill:"Topics ban rahe hain"}[run.kind]||"Chal raha hai"):"Khali";
   $("#verText").textContent="Version "+S.version;
   const nt=$("#nav-topics"); nt.hidden=false; nt.textContent=st.topics_left; const nv=$("#nav-videos"); nv.hidden=!S.videos.length; nv.textContent=S.videos.length;
   /* buttons */
@@ -1162,7 +1335,8 @@ function renderVideos(){
   if(!S.videos.length){ g.innerHTML='<div class="card empty" style="grid-column:1/-1"><b>Abhi koi video nahi</b>Pehla video banane par yahan dikhega.</div>'; return; }
   g.innerHTML=S.videos.map(v=>`<div class="vcard"><div class="th" data-play="${esc(v.id)}"><video src="/video?id=${esc(v.id)}#t=0.5" preload="metadata" muted></video><div class="play"><span><svg viewBox="0 0 24 24" width="22" height="22" fill="#fff"><path d="M8 5l12 7-12 7z"/></svg></span></div></div>
    <div class="meta"><b>${esc(v.topic||"Video")}</b><small>${esc(when(v.time))} · ${v.mb} MB</small>${v.status?`<span class="badge ${v.status==="UPLOADED"?"ok":"fail"}" style="width:max-content">${v.status==="UPLOADED"?"Upload hua":"Upload nahi hua"}</span>`:""}</div>
-   <div class="acts" style="flex-wrap:wrap"><button class="btn sm" data-open-video="${esc(v.id)}">Folder</button><a class="btn sm" href="/video?id=${esc(v.id)}&dl=1">Download</a>${v.thumb?`<a class="btn sm" href="/thumb?id=${esc(v.id)}" target="_blank" rel="noopener">Thumbnail</a>`:""}${linkBtns(v.links)}</div></div>`).join("");
+   <div class="acts" style="flex-wrap:wrap"><button class="btn sm" data-open-video="${esc(v.id)}">Folder</button><a class="btn sm" href="/video?id=${esc(v.id)}&dl=1">Download</a>${v.thumb?`<a class="btn sm" href="/thumb?id=${esc(v.id)}" target="_blank" rel="noopener">Thumbnail</a>`:""}${linkBtns(v.links)}
+   ${HOOKS.editor?`<button class="btn sm" data-edit="${esc(v.id)}">Edit</button>`:""}${v.status!=="UPLOADED"?`<button class="btn sm pri" data-upv="${esc(v.id)}">Upload karo</button>`:""}</div></div>`).join("");
 }
 function renderHistory(){
   const q=$("#histSearch").value.trim().toLowerCase();
@@ -1235,6 +1409,9 @@ $("#doRestart").onclick=async()=>{ await api("/api/restart",{}); toast("Restart 
 $("#doQuit").onclick=async()=>{ const busy=S.run.running; if(await ask("Panel band karoge?",busy?"Video ban rahi hai. Band karne par wo ruk jayegi.":"Ye window band ho jayegi.","Haan, band karo")){ await api("/api/quit",{force:true}); document.body.innerHTML='<p style="padding:40px;font:16px sans-serif;color:#ccc">Panel band ho gaya. Ye window band kar do.</p>'; } };
 document.addEventListener("click",async e=>{
   const g=e.target.closest("[data-go]"); if(g){ e.preventDefault(); go(g.dataset.go); return; }
+  const ed=e.target.closest("[data-edit]"); if(ed){ window.EDIT_ID=ed.dataset.edit; go("editor"); return; }
+  const uv=e.target.closest("[data-upv]"); if(uv){ if(!await ask("Ye video upload karein?","Chuni hui video ab YouTube/Instagram par jayegi (jaisa Settings mein set hai). Jo video pehle upload ho chuki hai wo dobara nahi jati.","Haan, upload karo")) return;
+    const r=await api("/api/run",{action:"upload_video",id:uv.dataset.upv}); if(!r.ok) toast(r.message||"Shuru nahi hua","bad"); else { toast("Upload shuru","ok"); go("run"); } return; }
   const o=e.target.closest("[data-open]"); if(o){ const r=await api("/api/open",{which:o.dataset.open}); if(!r.ok) toast(r.error||"Nahi khula","bad"); return; }
   const ov=e.target.closest("[data-open-video]"); if(ov){ const r=await api("/api/open",{which:"video",id:ov.dataset.openVideo}); if(!r.ok) toast(r.error||"Nahi khula","bad"); return; }
   const p=e.target.closest("[data-play]"); if(p){ const v=$("#playerVideo"); v.src="/video?id="+p.dataset.play; $("#player").showModal(); v.play().catch(()=>{}); }
@@ -1254,6 +1431,9 @@ async function tick(){ clearTimeout(timer); let got=false;
       catch(e){ showBanner("Screen banane mein dikkat: "+(e.message||e)+" (screenshot bhejo)"); } } }
   timer=setTimeout(tick,(S&&S.run.running)?1200:3500); }
 try{ const es=new EventSource("/api/alive"); es.onerror=()=>{}; }catch(e){}
+</script>
+<!--STUDIO_SCRIPTS-->
+<script>
 go(location.hash.slice(1)||"home"); tick();
 </script>
 </body>

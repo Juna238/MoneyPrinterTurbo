@@ -53,3 +53,11 @@ htmlcov/
 /auto_run.log
 /panel.log
 /.panel-profile/
+
+# Studio local data (never commit)
+/studio.json
+/branding/
+/state/
+/clip_picks.json
+/storage/voice_previews/
+/storage/clips/
