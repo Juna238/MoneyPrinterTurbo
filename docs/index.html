@@ -16,41 +16,66 @@
 :root{color-scheme:dark;--bg:#0a0b13;--card:#151829;--line:#272b4a;--ink:#eceefb;--mut:#8e93b8;--acc:#22d3ee;--ok:#34d399;--bad:#fb7185;--warn:#fbbf24;--grad:linear-gradient(135deg,#22d3ee,#8b5cf6)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-body{margin:0;min-height:100vh;background:radial-gradient(700px 400px at 80% -10%,rgba(139,92,246,.18),transparent 60%),var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,"Noto Sans Devanagari",sans-serif;padding:max(18px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom))}
-.wrap{max-width:520px;margin:auto}
-h1{font-size:21px;margin:6px 0 2px}.sub{color:var(--mut);margin:0 0 18px;font-size:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:14px}
+body{margin:0;min-height:100vh;background:radial-gradient(700px 400px at 80% -10%,rgba(139,92,246,.18),transparent 60%),var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,"Noto Sans Devanagari",sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px calc(86px + env(safe-area-inset-bottom))}
+.wrap{max-width:560px;margin:auto}
+h1{font-size:21px;margin:6px 0 2px}.sub{color:var(--mut);margin:0 0 14px;font-size:14px}
+h3{font-size:16px;margin:4px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px}
 .card h2{font-size:15px;margin:0 0 10px}
-.go{width:100%;border:0;border-radius:18px;padding:22px 16px;font:800 19px/1.2 inherit;color:#06101c;background:var(--grad);box-shadow:0 12px 34px rgba(34,211,238,.28);cursor:pointer}
+.go{width:100%;border:0;border-radius:18px;padding:20px 16px;font:800 19px/1.2 inherit;color:#06101c;background:var(--grad);box-shadow:0 12px 34px rgba(34,211,238,.28);cursor:pointer}
 .go:disabled{opacity:.45;box-shadow:none}
 .go small{display:block;font-weight:600;font-size:13px;margin-top:5px;opacity:.8}
 .btn{border:1px solid var(--line);background:#20244a;color:var(--ink);border-radius:12px;padding:10px 14px;font:600 14px inherit;cursor:pointer}
-.in{width:100%;background:#0b0d19;border:1px solid #343a66;border-radius:12px;padding:12px;color:var(--ink);font:15px monospace;margin:8px 0 10px}
-.pill{display:inline-block;border-radius:20px;padding:3px 11px;font-size:12.5px;font-weight:700;border:1px solid}
+.btn.p{background:var(--grad);color:#06101c;border:0}
+.btn.s{padding:7px 11px;font-size:13px}
+.btn.on{background:rgba(52,211,153,.18);border-color:rgba(52,211,153,.6);color:var(--ok)}
+.btn:disabled{opacity:.5}
+.in{width:100%;background:#0b0d19;border:1px solid #343a66;border-radius:12px;padding:12px;color:var(--ink);font:15px inherit;margin:6px 0 8px}
+textarea.in{min-height:84px;resize:vertical}
+.pill{display:inline-block;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid;white-space:nowrap}
 .ok{color:var(--ok);background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.4)}
 .bad{color:var(--bad);background:rgba(251,113,133,.12);border-color:rgba(251,113,133,.4)}
 .run{color:var(--acc);background:rgba(34,211,238,.1);border-color:rgba(34,211,238,.4)}
-.mut{color:var(--mut)}
-.row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line)}
+.warn{color:var(--warn);background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.4)}
+.mut{color:var(--mut)}.small{font-size:13px}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
 a{color:var(--acc)}
-.msg{margin-top:12px;padding:11px 13px;border-radius:12px;font-size:14px;background:rgba(34,211,238,.08);border:1px solid rgba(34,211,238,.3)}
+.msg{margin-top:10px;padding:10px 13px;border-radius:12px;font-size:14px;background:rgba(34,211,238,.08);border:1px solid rgba(34,211,238,.3)}
 .msg.e{background:rgba(251,113,133,.1);border-color:rgba(251,113,133,.4);color:#ffd0d7}
 ol{margin:0;padding-left:20px;color:#c4c8e6;font-size:14.5px}ol li{margin:6px 0}
 code{background:#0b0d19;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:13px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--acc);margin-right:7px;animation:p 1.3s infinite}
 @keyframes p{50%{opacity:.25}}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
-.acts .btn{padding:14px 10px}
+.acts .btn{padding:13px 10px}
 .off{background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.4);color:#f5deaa;border-radius:12px;padding:10px 13px;font-size:14px;margin-bottom:12px}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin:6px 0 10px}
+.chip{border:1px solid var(--line);background:#101326;border-radius:20px;padding:6px 12px;font-size:13px;cursor:pointer;color:var(--ink)}
+.chip.on{background:rgba(34,211,238,.16);border-color:var(--acc);color:var(--acc)}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(14,16,30,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);display:flex;padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:9}
+.tabs button{flex:1;background:none;border:0;color:var(--mut);font:600 11px inherit;padding:5px 0;cursor:pointer}
+.tabs button span{display:block;font-size:20px;line-height:1.2}
+.tabs button.on{color:var(--acc)}
+.sc{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;border-radius:14px;font-weight:800;font-size:18px;flex:none}
+.tr{display:flex;gap:12px;align-items:flex-start}
+.thumb{width:100%;aspect-ratio:9/16;max-height:240px;object-fit:cover;border-radius:12px;background:#0b0d19}
+.clipg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.clip{background:#101326;border:1px solid var(--line);border-radius:14px;padding:8px}
+.clip.sel{border-color:var(--ok)}
+video{width:100%;border-radius:10px;max-height:300px;background:#000}
+audio{width:100%;margin-top:6px}
+.bar{height:6px;border-radius:4px;background:#0b0d19;overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;background:var(--grad)}
+input[type=range]{width:100%}
+details summary{cursor:pointer;color:var(--mut);font-size:13px;margin:6px 0}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>TechSamjho Remote</h1>
-  <p class="sub">Phone se ek tap: video banao aur YouTube + Instagram par upload karo. PC band ho tab bhi chalta hai.</p>
+  <h1 id="appName">TechSamjho Remote</h1>
+  <p class="sub">Phone se video banao, trending dekho, voice aur clips chuno. PC band ho tab bhi chalta hai.</p>
+  <div class="off" id="off" hidden>Internet nahi hai. Purana data dikh raha hai; naya kaam tabhi shuru hoga jab internet aayega.</div>
 
-  <div class="off" id="off" hidden>Internet nahi hai. Neeche purana data dikh raha hai; naya video tabhi shuru hoga jab internet aayega.</div>
   <div id="setup" class="card" hidden>
     <h2>Pehli baar: ek chaabi (token) lagao</h2>
     <ol>
@@ -60,81 +85,342 @@ code{background:#0b0d19;border:1px solid var(--line);border-radius:6px;padding:1
       <li>Token copy karke neeche paste karo. Ye sirf is phone ke browser mein rehta hai.</li>
     </ol>
     <input class="in" id="tok" type="password" placeholder="github_pat_..." autocomplete="off" autocapitalize="off" spellcheck="false">
-    <button class="btn" id="saveTok">Token save karo</button>
+    <button class="btn p" id="saveTok">Token save karo</button>
     <div class="msg e" id="setupMsg" hidden></div>
   </div>
 
-  <div id="main" hidden>
-    <button class="go" id="go">▶ Video banao + Upload karo<small>10-20 minute lagte hain. Instagram par turant public hoti hai.</small></button>
+  <div id="app" hidden>
+  <!-- HOME -->
+  <section class="page" id="p-home">
+    <button class="go" id="go">▶ Video banao + Upload karo<small>10-20 minute lagte hain. YouTube par private, Instagram par turant public.</small></button>
+    <div class="card" style="margin-top:12px">
+      <h2>Is video ke liye chuna hua</h2>
+      <label class="mut small">Apna topic (khali = list ka agla topic)</label>
+      <input class="in" id="topicIn" maxlength="120" placeholder="Jaise: iPhone 17 ke 5 naye features">
+      <div class="row"><span>🎙 Voice: <b id="hVoice"></b></span><button class="btn s" data-tab="voice">Badlo</button></div>
+      <div class="row"><span>🎞 Clips: <b id="hClips"></b></span><button class="btn s" data-tab="clips">Chuno</button></div>
+    </div>
     <div class="acts"><button class="btn" id="resume">↻ Adhura kaam aage chalao</button><button class="btn" id="refill">＋ Naye topics banao</button></div>
     <div class="msg" id="msg" hidden></div>
-    <div class="card" style="margin-top:16px">
+    <div class="card" style="margin-top:12px">
       <h2>Aakhri runs <span class="mut" style="font-weight:400" id="upd"></span></h2>
       <div id="runs"><span class="mut">Load ho raha hai...</span></div>
     </div>
+  </section>
+
+  <!-- TRENDING -->
+  <section class="page" id="p-trend" hidden>
     <div class="card">
-      <h2>Madad</h2>
-      <p class="mut" style="margin:0 0 10px;font-size:14px">Run par tap karke GitHub par poora log aur video (Artifacts → video-and-logs) dekh sakte ho. Phone ki home screen par jodne ke liye browser menu → "Add to Home screen".</p>
-      <div class="acts"><button class="btn" id="install" hidden>App install karo</button><button class="btn" id="notify" hidden>Run khatam hone par batao</button></div>
-      <p class="mut" id="iosHint" style="font-size:13.5px" hidden>iPhone par: Safari ka Share button → "Add to Home Screen".</p>
-      <p class="mut" style="font-size:13px;margin:10px 0">Dhyan: notification tabhi aata hai jab ye app khula ya background mein ho. Band app ko GitHub notification bhej nahi sakta (iske liye alag server chahiye).</p>
-      <button class="btn" id="forget">Token hatao</button>
+      <h2>Trending topics (live)</h2>
+      <p class="mut small" style="margin:0 0 8px">Google Trends, Google News, Hacker News se. Cloud mein taaza karne mein 1-2 minute lagte hain. <span id="trAge"></span></p>
+      <button class="btn p" id="trGo">↻ Taaza karo</button>
+      <div class="msg" id="trMsg" hidden></div>
+      <div class="chips" id="trChips"></div>
     </div>
+    <div id="trList"><div class="card mut">Abhi koi data nahi. "Taaza karo" dabao.</div></div>
+    <p class="mut small" id="trNote"></p>
+  </section>
+
+  <!-- CLIPS -->
+  <section class="page" id="p-clips" hidden>
+    <div class="card">
+      <h2>Clip Finder (Pixabay, free)</h2>
+      <p class="mut small" style="margin:0">Keyword ya script ki lines likho, har line alag (max 6). English mein behtar milta hai.</p>
+      <textarea class="in" id="clQ" placeholder="smartphone close up&#10;city traffic night&#10;person typing laptop"></textarea>
+      <button class="btn p" id="clGo">🔍 Dhundo</button>
+      <div class="msg" id="clMsg" hidden></div>
+    </div>
+    <div class="card" id="clPicks" hidden></div>
+    <div id="clList"></div>
+    <p class="mut small">Licence: Pixabay Content License (free, commercial use theek). Clips <a href="https://pixabay.com" target="_blank" rel="noopener">Pixabay</a> se hain. Chuni hui clips sirf agle video mein use hongi.</p>
+  </section>
+
+  <!-- VOICE -->
+  <section class="page" id="p-voice" hidden>
+    <div class="card">
+      <h2>Voice Studio</h2>
+      <p class="mut small" style="margin:0">Chuni hui voice: <b id="vCur"></b>. Agle video mein yahi use hogi.</p>
+      <div class="chips" id="vChips"></div>
+      <label class="mut small">Speed: <b id="vRateTxt">1.0x</b></label>
+      <input type="range" id="vRate" min="0.6" max="1.6" step="0.05" value="1">
+      <label class="mut small">Sunne ke liye line (khali = sample)</label>
+      <input class="in" id="vText" maxlength="300" placeholder="Apni script ki koi line likho">
+      <div class="msg" id="vMsg" hidden></div>
+    </div>
+    <div id="vList"></div>
+    <p class="mut small">Sample cloud mein banta hai, 1-2 minute lagta hai. Gemini voices ka sample phone par nahi banta, par video mein chalti hain. Pitch badalna abhi supported nahi.</p>
+  </section>
+
+  <!-- VIDEOS -->
+  <section class="page" id="p-vid" hidden>
+    <div class="card">
+      <h2>Upload history</h2>
+      <button class="btn s" id="hiGo">↻ Dobara padho</button> <span class="mut small" id="hiAge"></span>
+      <div id="hiList" style="margin-top:8px"><span class="mut">Abhi koi record nahi. Pehla video banne ke baad yahan aayega.</span></div>
+    </div>
+    <div class="card">
+      <h2>Agle topics <span class="mut" style="font-weight:400" id="tqCount"></span></h2>
+      <div id="tqList"><span class="mut">Abhi list khali hai.</span></div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="page" id="p-set" hidden>
+    <div class="card">
+      <h2>App ka naam</h2>
+      <input class="in" id="nameIn" maxlength="30">
+      <button class="btn" id="nameSave">Naam save karo</button>
+      <p class="mut small" style="margin:8px 0 0">Ye naam sirf is app ke andar dikhta hai. Home screen ka icon aur naam phone khud deta hai; unhe badalne ke liye icon hata ke dobara "Add to Home Screen" karo aur naam wahan likho.</p>
+    </div>
+    <div class="card">
+      <h2>Install aur notification</h2>
+      <div class="acts"><button class="btn" id="install" hidden>App install karo</button><button class="btn" id="notify" hidden>Run khatam hone par batao</button></div>
+      <p class="mut small" id="iosHint" hidden>iPhone par: Safari ka Share button → "Add to Home Screen".</p>
+      <p class="mut small">Notification tabhi aata hai jab app khula ya background mein ho. Band app ko GitHub notification nahi bhej sakta.</p>
+    </div>
+    <div class="card">
+      <h2>Ye PC app mein hai, phone par nahi</h2>
+      <ul class="mut small" style="margin:0;padding-left:18px">
+        <li><b>Timeline video editor</b> (split/trim/title): video ka bhaari kaam phone ke browser mein nahi hota. PC app mein karo.</li>
+        <li><b>Channel analytics</b>: repo public hai, isliye aapke channel ke numbers cloud se phone tak bhejna surakshit nahi. YouTube Studio / Instagram app mein dekho.</li>
+        <li><b>Gemini voice ka sample</b> aur <b>pitch</b>.</li>
+      </ul>
+      <div class="acts"><a class="btn" style="text-align:center;text-decoration:none" href="https://studio.youtube.com" target="_blank" rel="noopener">YouTube Studio</a><a class="btn" style="text-align:center;text-decoration:none" id="ghLink" target="_blank" rel="noopener">GitHub Actions</a></div>
+    </div>
+    <div class="card"><button class="btn" id="forget">Token hatao</button> <span class="mut small">v3.0</span></div>
+  </section>
   </div>
 </div>
+<nav class="tabs" id="tabs" hidden>
+  <button data-tab="home" class="on"><span>🏠</span>Home</button>
+  <button data-tab="trend"><span>📈</span>Trending</button>
+  <button data-tab="clips"><span>🎞</span>Clips</button>
+  <button data-tab="voice"><span>🎙</span>Voice</button>
+  <button data-tab="vid"><span>📋</span>Videos</button>
+  <button data-tab="set"><span>⚙️</span>Settings</button>
+</nav>
 <script>
 "use strict";
-const OWNER="Juna238", REPO="MoneyPrinterTurbo", FLOW="make-video.yml", REF="auto-upload";
-const API=`https://api.github.com/repos/${OWNER}/${REPO}/actions/workflows/${FLOW}`;
-const $=s=>document.querySelector(s);
+const OWNER="Juna238", REPO="MoneyPrinterTurbo", REF="main", DATA="phone-data";
+const BASE=`https://api.github.com/repos/${OWNER}/${REPO}`;
+const MAKE="make-video.yml", TASK="studio-task.yml";
+const OUT={trending:"out/trending.json",clips:"out/clips.json",voice:"out/voice.json",history:"out/history.json"};
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let token="", timer=null, busy=false;
+const safe=u=>/^https?:\/\//i.test(String(u||""))?esc(u):"#";
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const rid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
+let token="", timer=null, busy=false, lastActive=null;
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
 try{ token=localStorage.getItem("ghtok")||""; }catch(e){}
-const headers=()=>({"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"});
-function show(){ $("#setup").hidden=!!token; $("#main").hidden=!token; }
-function note(t,err){ const m=$("#msg"); m.hidden=!t; m.textContent=t||""; m.className="msg"+(err?" e":""); }
-function ago(iso){ const s=Math.max(0,(Date.now()-new Date(iso))/1000); if(s<90) return "abhi"; if(s<3600) return Math.round(s/60)+" min pehle"; if(s<86400) return Math.round(s/3600)+" ghante pehle"; return Math.round(s/86400)+" din pehle"; }
-function label(r){ if(r.status!=="completed") return [r.status==="queued"?"Line mein":"Chal rahi hai","run"];
-  return r.conclusion==="success"?["Ho gaya","ok"]:r.conclusion==="cancelled"?["Roki gayi","bad"]:["Fail","bad"]; }
-async function load(){
-  clearTimeout(timer);
-  if(!token) return;
+let opts=Object.assign({topic:"",voice:"",rate:1,clips:[]},store.get("opts",{}));
+const saveOpts=()=>{ store.set("opts",opts); renderHome(); };
+const H=()=>({"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"});
+
+/* ---- GitHub helpers ---- */
+async function readFile(path,asBlob){
+  const url=`${BASE}/contents/${path}?ref=${DATA}`, accept={"Accept":"application/vnd.github.raw+json"};
+  let r=await fetch(url,{headers:{...H(),...accept},cache:"no-store"});
+  // the data branch is public: if the token has no 'Contents' permission, read it without the token
+  if(r.status===401||r.status===403||r.status===404) r=await fetch(url,{headers:accept,cache:"no-store"});
+  if(r.status===404) return null;
+  if(!r.ok) throw new Error("GitHub ne "+r.status+" diya");
+  return asBlob?r.blob():r.text();
+}
+async function readJSON(path){ const t=await readFile(path); if(t==null) return null; try{ return JSON.parse(t); }catch(e){ return null; } }
+async function dispatchErr(r){
+  let why=""; try{ why=(await r.json()).message||""; }catch(e){}
+  if(r.status===401||r.status===403) return "Token ko Actions ki permission nahi hai. Naya token banao (Actions: Read and write).";
+  if(r.status===404) return "Workflow nahi mila. Repo ki default branch main honi chahiye aur is token ko repo ki access.";
+  if(r.status===422) return "GitHub ne ye request nahi li ("+why+"). Shayad workflow ka naya version abhi main par nahi hai.";
+  return "Nahi hua ("+r.status+"): "+why;
+}
+async function dispatch(file,inputs){
+  const r=await fetch(`${BASE}/actions/workflows/${file}/dispatches`,{method:"POST",headers:{...H(),"Content-Type":"application/json"},body:JSON.stringify({ref:REF,inputs})});
+  if(r.status!==204) throw new Error(await dispatchErr(r));
+}
+async function failedRun(since){
+  try{ const r=await fetch(`${BASE}/actions/workflows/${TASK}/runs?per_page=5`,{headers:H(),cache:"no-store"}); if(!r.ok) return "";
+    const d=await r.json(); const x=(d.workflow_runs||[]).find(x=>new Date(x.created_at)>=new Date(since-30000)&&x.status==="completed"&&x.conclusion!=="success"); return x?x.html_url:""; }catch(e){ return ""; }
+}
+/* start a cloud task and wait until its answer file carries our request id */
+async function runTask(task,args,status){
+  const req=rid(), t0=Date.now();
+  await dispatch(TASK,{task,arg:args[0]||"",arg2:args[1]||"",arg3:args[2]||"",req});
+  for(let i=0;i<64;i++){
+    await sleep(i<3?7000:5000);
+    status&&status(Math.round((Date.now()-t0)/1000));
+    let d=null; try{ d=await readJSON(OUT[task]); }catch(e){}
+    if(d&&d.req===req) return d;
+    if(i%3===2){ const f=await failedRun(t0); if(f) throw new Error("Cloud kaam fail hua. Log dekho: "+f); }
+  }
+  throw new Error("5 minute mein jawab nahi aaya. GitHub → Actions mein 'Studio task (phone app)' dekho.");
+}
+function note(el,t,err){ el.hidden=!t; el.textContent=t||""; el.className="msg"+(err?" e":""); }
+function ago(iso){ const s=Math.max(0,(Date.now()-new Date(iso))/1000); if(isNaN(s)) return ""; if(s<90) return "abhi"; if(s<3600) return Math.round(s/60)+" min pehle"; if(s<86400) return Math.round(s/3600)+" ghante pehle"; return Math.round(s/86400)+" din pehle"; }
+function agoUtc(t){ return t?ago(String(t).replace(" UTC","Z").replace(" ","T")):""; }
+async function withBusy(btn,fn){ const old=btn.textContent; btn.disabled=true; try{ await fn(s=>{ btn.textContent=`⏳ ${s} sec...`; }); } finally{ btn.disabled=false; btn.textContent=old; } }
+
+/* ---- tabs ---- */
+const hooks={trend:()=>loadTrend(),vid:()=>loadVid(),voice:()=>renderVoice(),clips:()=>renderPicks()};
+function tab(id){
+  $$(".page").forEach(p=>p.hidden=p.id!=="p-"+id);
+  $$("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===id));
+  scrollTo(0,0); store.set("tab",id); hooks[id]&&hooks[id]();
+}
+document.addEventListener("click",e=>{ const t=e.target.closest("[data-tab]"); if(t) tab(t.dataset.tab); });
+function show(){ $("#setup").hidden=!!token; $("#app").hidden=!token; $("#tabs").hidden=!token; }
+
+/* ---- HOME ---- */
+const label=r=>r.status!=="completed"?[r.status==="queued"?"Line mein":"Chal rahi hai","run"]:r.conclusion==="success"?["Ho gaya","ok"]:r.conclusion==="cancelled"?["Roki gayi","bad"]:["Fail","bad"];
+function renderHome(){
+  $("#topicIn").value=opts.topic; $("#hVoice").textContent=voiceName(opts.voice)+(Number(opts.rate)!==1?` (${opts.rate}x)`:"");
+  $("#hClips").textContent=opts.clips.length?`${opts.clips.length} chuni`:"apne aap";
+}
+$("#topicIn").addEventListener("input",e=>{ opts.topic=e.target.value.trim(); store.set("opts",opts); });
+async function loadRuns(){
+  clearTimeout(timer); if(!token) return;
+  let cached=store.get("lastruns",null);
   try{
-    const r=await fetch(API+"/runs?per_page=6",{headers:headers()});
-    if(r.status===401||r.status===403){ $("#runs").innerHTML='<span class="mut">Token galat ya expire hai. "Token hatao" dabake naya lagao.</span>'; return; }
-    if(r.status===404){ $("#runs").innerHTML='<span class="mut">Workflow nahi mila. GitHub par default branch <code>auto-upload</code> hai? Token ko is repo ki access hai?</span>'; return; }
-    const d=await r.json(); const runs=d.workflow_runs||[];
-    const active=runs.some(x=>x.status!=="completed");
-    try{ localStorage.setItem("lastruns",JSON.stringify(runs.slice(0,6))); }catch(e){}
+    const r=await fetch(`${BASE}/actions/workflows/${MAKE}/runs?per_page=6`,{headers:H(),cache:"no-store"});
+    if(r.status===401||r.status===403){ $("#runs").innerHTML='<span class="mut">Token galat ya expire hai. Settings mein "Token hatao" dabake naya lagao.</span>'; return; }
+    if(r.status===404){ $("#runs").innerHTML='<span class="mut">Workflow nahi mila. Repo ki default branch <code>main</code> hai? Token ko is repo ki access hai?</span>'; return; }
+    const runs=(await r.json()).workflow_runs||[], active=runs.some(x=>x.status!=="completed");
+    store.set("lastruns",runs.slice(0,6));
     if(lastActive&&!active&&runs[0]) notifyDone(runs[0]); lastActive=active?runs.find(x=>x.status!=="completed").id:null;
     $("#go").disabled=active||busy;
-    $("#runs").innerHTML=runs.length?runs.map(x=>{const [t,c]=label(x);return `<a class="row" style="text-decoration:none;color:inherit" href="${esc(x.html_url)}" target="_blank" rel="noopener"><div>${x.status!=="completed"?'<span class="dot"></span>':""}<b>Run #${x.run_number}</b><div class="mut" style="font-size:13px">${esc(ago(x.created_at))}${x.event==="schedule"?" · roz wala":""}</div></div><span class="pill ${c}">${t}</span></a>`}).join(""):'<span class="mut">Abhi koi run nahi. Upar wala button dabao.</span>';
+    $("#runs").innerHTML=runs.length?runs.map(x=>{const [t,c]=label(x);return `<a class="row" style="text-decoration:none;color:inherit" href="${safe(x.html_url)}" target="_blank" rel="noopener"><div>${x.status!=="completed"?'<span class="dot"></span>':""}<b>Run #${x.run_number}</b><div class="mut small">${esc(ago(x.created_at))}${x.event==="schedule"?" · roz wala":""}</div></div><span class="pill ${c}">${t}</span></a>`}).join(""):'<span class="mut">Abhi koi run nahi. Upar wala button dabao.</span>';
     $("#upd").textContent="· "+new Date().toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"});
-    timer=setTimeout(load,active?10000:30000);
-  }catch(e){ $("#runs").innerHTML=(lastRuns&&lastRuns.length?'<span class="mut">Internet nahi: purana data (pichli baar ka):</span>'+lastRuns.map(x=>{const [t,c]=label(x);return `<div class="row"><b>Run #${x.run_number}</b><span class="pill ${c}">${t}</span></div>`}).join(""):'<span class="mut">Internet check karo. Dobara koshish ho rahi hai...</span>'); timer=setTimeout(load,10000); }
+    timer=setTimeout(loadRuns,active?10000:30000);
+  }catch(e){ $("#runs").innerHTML=(cached&&cached.length?'<span class="mut">Internet nahi: purana data (pichli baar ka):</span>'+cached.map(x=>{const [t,c]=label(x);return `<div class="row"><b>Run #${x.run_number}</b><span class="pill ${c}">${t}</span></div>`}).join(""):'<span class="mut">Internet check karo. Dobara koshish ho rahi hai...</span>'); timer=setTimeout(loadRuns,10000); }
 }
-$("#saveTok").onclick=()=>{ const v=$("#tok").value.trim(); const m=$("#setupMsg");
+function summary(){ return `Topic: ${opts.topic||"list ka agla"}\nVoice: ${voiceName(opts.voice)}${Number(opts.rate)!==1?" ("+opts.rate+"x)":""}\nClips: ${opts.clips.length?opts.clips.length+" chuni":"apne aap"}`; }
+const ASK={make:()=>"Naya video banega aur YouTube (private) + Instagram (turant public) par upload hoga.\n\n"+summary()+"\n\nChalu karein?",
+  resume:()=>"Pichla adhura kaam usi jagah se aage chalega. Chalu karein?",refill:()=>"Naye topics ki list banegi (upload nahi hoga). Chalu karein?"};
+async function makeRun(action,extra){
+  if(!confirm(ASK[action]())) return;
+  busy=true; $("#go").disabled=true; note($("#msg"),"Bhej raha hoon...");
+  const inputs={action}; if(action==="make"){ if(opts.topic) inputs.topic=opts.topic; if(opts.voice) inputs.voice=opts.voice; if(Number(opts.rate)!==1) inputs.rate=String(opts.rate); if(opts.clips.length) inputs.clips=opts.clips.map(c=>c.id).join(","); }
+  try{ await dispatch(MAKE,inputs); note($("#msg"),"Shuru ho gaya ✓ Neeche 'Chal rahi hai' dikhega. 10-20 minute baad dekhna."); if(action==="make"&&opts.clips.length){ opts.clips=[]; opts.topic=""; saveOpts(); } setTimeout(loadRuns,3000); }
+  catch(e){ note($("#msg"),e.message||"Internet ki dikkat. Dobara try karo.",true); }
+  busy=false; loadRuns();
+}
+$("#go").onclick=()=>makeRun("make"); $("#resume").onclick=()=>makeRun("resume"); $("#refill").onclick=()=>makeRun("refill");
+
+/* ---- TRENDING ---- */
+let trendData=store.get("trend",null), trendRegion="Sab";
+function scoreCls(n){ return n>=70?"ok":n>=45?"warn":"bad"; }
+function renderTrend(){
+  const d=trendData; if(!d){ return; }
+  $("#trAge").textContent="Aakhri baar: "+agoUtc(d.fetched)+".";
+  const regs=["Sab",...new Set(d.items.flatMap(i=>i.regions||[]))].slice(0,8);
+  $("#trChips").innerHTML=regs.map(r=>`<span class="chip ${r===trendRegion?"on":""}" data-reg="${esc(r)}">${esc(r)}</span>`).join("");
+  const items=d.items.filter(i=>trendRegion==="Sab"||(i.regions||[]).includes(trendRegion));
+  $("#trList").innerHTML=items.map((i,n)=>{ const s=i.score, risk=s.misinfo_risk;
+    return `<div class="card"><div class="tr"><div class="sc ${scoreCls(s.total)}">${s.total}</div><div style="min-width:0"><b>${esc(i.title)}</b>
+    <div class="mut small">${esc(s.basis)} · ${i.hours_old==null?"samay pata nahi":i.hours_old<1?"abhi ka":Math.round(i.hours_old)+" ghante purana"}</div>
+    <div style="margin-top:6px"><span class="pill ${risk==="Lower"?"ok":risk==="Medium"?"warn":"bad"}">Galat khabar ka khatra: ${esc(risk)}</span> ${s.growth?`<span class="pill run">${esc(s.growth)}</span>`:""} ${s.sensitive?'<span class="pill bad">Sensitive topic</span>':""}</div>
+    <div class="mut small" style="margin-top:6px">${s.publishers} publisher${i.checked?" (verified)":""} · ${(i.regions||[]).map(esc).join(", ")}</div></div></div>
+    <details><summary>Sources (${(i.news||[]).length})</summary>${(i.news||[]).map(x=>`<div class="small"><a href="${safe(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a> <span class="mut">${esc(x.source)}</span></div>`).join("")||'<span class="mut small">Source link nahi.</span>'}</details>
+    <div class="acts"><button class="btn s" data-pick="${n}">Topic chuno</button><button class="btn s p" data-make="${n}">Is par video banao</button></div></div>`; }).join("")||'<div class="card mut">Is filter mein koi topic nahi.</div>';
+  $("#trNote").textContent=(d.note||"")+" Sources: "+(d.sources||[]).map(s=>s.label+(s.ok?"":" (nahi mila)")).join(", ");
+  window._items=items;
+}
+async function loadTrend(force){
+  if(trendData) renderTrend();
+  try{ const d=await readJSON(OUT.trending); if(d&&d.items){ trendData=d; store.set("trend",d); renderTrend(); } }catch(e){ if(!trendData) note($("#trMsg"),"Purana data load nahi hua: "+e.message,true); }
+}
+$("#trChips").onclick=e=>{ const c=e.target.closest("[data-reg]"); if(c){ trendRegion=c.dataset.reg; renderTrend(); } };
+$("#trList").onclick=e=>{ const p=e.target.closest("[data-pick]"), m=e.target.closest("[data-make]"); const i=window._items&&window._items[+(p||m||{dataset:{}}).dataset[p?"pick":"make"]];
+  if(!i) return; opts.topic=i.title.slice(0,120); saveOpts(); if(p) note($("#trMsg"),"Topic chuna gaya: "+opts.topic+". Home par jaake video banao."); if(m) { tab("home"); makeRun("make"); } };
+$("#trGo").onclick=e=>withBusy(e.target,async st=>{ note($("#trMsg"),"Cloud mein dhundh rahe hain (1-2 minute)..."); try{ const d=await runTask("trending",[],st); trendData=d; store.set("trend",d); renderTrend(); note($("#trMsg"),"Taaza data aa gaya ✓"); }catch(err){ note($("#trMsg"),err.message,true); } });
+
+/* ---- CLIPS ---- */
+let clipData=store.get("clips",null);
+function renderPicks(){
+  const el=$("#clPicks"); el.hidden=!opts.clips.length;
+  el.innerHTML=`<h2>Chuni hui clips (${opts.clips.length}/12) <button class="btn s" id="clClear">Sab hatao</button></h2>`+opts.clips.map((c,n)=>`<span class="chip on" data-rm="${esc(c.id)}">${n+1}. ${esc((c.tags||[]).slice(0,2).join(", ")||"clip")} · ${Math.round(c.duration||0)}s ✕</span>`).join(" ");
+  renderClips();
+}
+function renderClips(){
+  const d=clipData; if(!d) return; const sel=new Set(opts.clips.map(c=>String(c.id)));
+  $("#clList").innerHTML=d.results.map((r,ri)=>`<div class="card"><h3>"${esc(r.query)}"</h3>`+(r.ok?`<div class="clipg">`+r.hits.map((h,hi)=>`<div class="clip ${sel.has(String(h.id))?"sel":""}">${h.thumb?`<img class="thumb" loading="lazy" referrerpolicy="no-referrer" src="${safe(h.thumb)}" alt="">`:""}
+    <div class="small"><b>${Math.round(h.duration||0)}s</b> · ${esc(h.quality)} · ${h.orientation==="vertical"?"vertical":"landscape"}</div>
+    <div class="mut small">${esc((h.tags||[]).slice(0,4).join(", "))}</div>
+    ${(h.flags||[]).map(f=>`<div class="small" style="color:var(--warn)">⚠ ${esc(f)}</div>`).join("")}
+    <div class="mut small">${esc(h.user)} · <a href="${safe(h.page)}" target="_blank" rel="noopener">Pixabay</a></div>
+    <div class="acts" style="margin-top:6px"><button class="btn s" data-prev="${ri}.${hi}">▶ Dekho</button><button class="btn s ${sel.has(String(h.id))?"on":""}" data-sel="${ri}.${hi}">${sel.has(String(h.id))?"✓ Chuni":"Chuno"}</button></div></div>`).join("")+`</div>`:`<div class="msg e">${esc(r.error||"Kuch nahi mila")}</div>`)+`</div>`).join("");
+}
+$("#clList").onclick=e=>{ const pv=e.target.closest("[data-prev]"), sl=e.target.closest("[data-sel]"); if(!(pv||sl)) return;
+  const [ri,hi]=(pv||sl).dataset[pv?"prev":"sel"].split(".").map(Number); const h=clipData.results[ri].hits[hi];
+  if(pv){ const box=pv.closest(".clip"); let v=box.querySelector("video"); if(v){ v.remove(); return; } v=document.createElement("video"); v.src=h.preview; v.controls=true; v.playsInline=true; v.muted=true; v.autoplay=true; box.insertBefore(v,box.firstChild); return; }
+  const at=opts.clips.findIndex(c=>String(c.id)===String(h.id));
+  if(at>=0) opts.clips.splice(at,1); else if(opts.clips.length>=12){ note($("#clMsg"),"Zyada se zyada 12 clips.",true); return; } else opts.clips.push({id:h.id,tags:h.tags,duration:h.duration});
+  saveOpts(); renderPicks(); };
+$("#clPicks").onclick=e=>{ if(e.target.id==="clClear"){ opts.clips=[]; saveOpts(); renderPicks(); return; } const r=e.target.closest("[data-rm]"); if(r){ opts.clips=opts.clips.filter(c=>String(c.id)!==r.dataset.rm); saveOpts(); renderPicks(); } };
+$("#clGo").onclick=e=>{ const q=$("#clQ").value.split("\n").map(x=>x.trim()).filter(Boolean).slice(0,6); if(!q.length){ note($("#clMsg"),"Pehle kuch likho.",true); return; }
+  if(q.join("|").length>240){ note($("#clMsg"),"Lines thodi chhoti rakho.",true); return; }
+  withBusy(e.target,async st=>{ note($("#clMsg"),"Cloud mein dhundh rahe hain (1-2 minute)..."); try{ const d=await runTask("clips",[q.join("|")],st); clipData=d; store.set("clips",d); renderClips(); note($("#clMsg"),"Mil gayi ✓ Preview dekho aur chuno."); }catch(err){ note($("#clMsg"),err.message,true); } }); };
+
+/* ---- VOICE ---- */
+const VOICES=[["hi-IN-MadhurNeural-Male","Madhur","Hindi","Male","Friendly, clear"],["hi-IN-SwaraNeural-Female","Swara","Hindi","Female","Friendly, clear"],
+["en-IN-PrabhatNeural-Male","Prabhat","Indian English","Male","Friendly, clear"],["en-IN-NeerjaNeural-Female","Neerja","Indian English","Female","Friendly, clear"],
+["en-US-GuyNeural-Male","Guy","English (US)","Male","News anchor"],["en-US-AriaNeural-Female","Aria","English (US)","Female","News anchor"],
+["en-US-ChristopherNeural-Male","Christopher","English (US)","Male","Professional"],["en-US-AndrewNeural-Male","Andrew","English (US)","Male","Natural, conversational"],
+["en-US-EmmaNeural-Female","Emma","English (US)","Female","Natural, conversational"],["en-US-JennyNeural-Female","Jenny","English (US)","Female","Energetic, friendly"],
+["en-GB-RyanNeural-Male","Ryan","English (UK)","Male","Professional"],["en-GB-SoniaNeural-Female","Sonia","English (UK)","Female","Professional"],
+...[["Zephyr","Bright"],["Puck","Upbeat"],["Charon","Informative"],["Kore","Firm"],["Fenrir","Excitable"],["Aoede","Breezy"],["Achird","Friendly"],["Sulafat","Warm"]].map(([n,s])=>[`gemini:${n}-${s}`,n+" (Gemini)","Hindi + English","-",s])];
+const DEFAULT_VOICE="hi-IN-MadhurNeural-Male";
+const voiceName=id=>{ const v=VOICES.find(x=>x[0]===(id||DEFAULT_VOICE)); return v?v[1]+" ("+v[2]+")":(id||"Madhur (Hindi)"); };
+let vLang="Sab";
+function renderVoice(){
+  $("#vCur").textContent=voiceName(opts.voice); $("#vRate").value=opts.rate; $("#vRateTxt").textContent=Number(opts.rate).toFixed(2).replace(/0$/,"")+"x";
+  const langs=["Sab","Hindi","Indian English","English (US)","English (UK)","Gemini"];
+  $("#vChips").innerHTML=langs.map(l=>`<span class="chip ${l===vLang?"on":""}" data-vl="${l}">${l}</span>`).join("");
+  const list=VOICES.filter(v=>vLang==="Sab"||(vLang==="Gemini"?v[0].startsWith("gemini:"):v[2]===vLang));
+  const cur=opts.voice||DEFAULT_VOICE;
+  $("#vList").innerHTML=list.map(v=>`<div class="card" data-vid="${esc(v[0])}"><div class="row" style="border:0;padding:0"><div><b>${esc(v[1])}</b> <span class="pill ${v[0]===cur?"ok":"run"}">${v[0]===cur?"Chuni hui":esc(v[2])}</span><div class="mut small">${esc(v[3])} · ${esc(v[4])}</div></div>
+    <div style="display:flex;gap:6px"><button class="btn s" data-vsample="${esc(v[0])}" ${v[0].startsWith("gemini:")?"disabled":""}>▶ Suno</button><button class="btn s ${v[0]===cur?"on":""}" data-vpick="${esc(v[0])}">${v[0]===cur?"✓":"Chuno"}</button></div></div><div class="vslot"></div></div>`).join("");
+}
+$("#vChips").onclick=e=>{ const c=e.target.closest("[data-vl]"); if(c){ vLang=c.dataset.vl; renderVoice(); } };
+$("#vRate").oninput=e=>{ opts.rate=+e.target.value; $("#vRateTxt").textContent=opts.rate.toFixed(2).replace(/0$/,"")+"x"; store.set("opts",opts); };
+$("#vList").onclick=async e=>{
+  const pk=e.target.closest("[data-vpick]"), sm=e.target.closest("[data-vsample]");
+  if(pk){ opts.voice=pk.dataset.vpick===DEFAULT_VOICE?"":pk.dataset.vpick; saveOpts(); renderVoice(); note($("#vMsg"),"Voice chuni gayi ✓ Agle video mein use hogi."); return; }
+  if(!sm) return; const id=sm.dataset.vsample, slot=sm.closest(".card").querySelector(".vslot"), text=$("#vText").value.trim(), rate=String(opts.rate);
+  const key="vs|"+id+"|"+rate+"|"+text, map=store.get("vsmap",{});
+  const play=async path=>{ const blob=await readFile(path,true); if(!blob) throw new Error("gone"); slot.innerHTML='<audio controls autoplay></audio>'; slot.firstChild.src=URL.createObjectURL(blob); };
+  if(map[key]){ try{ await play(map[key]); return; }catch(err){} }
+  sm.disabled=true; const old=sm.textContent;
+  try{ note($("#vMsg"),"Sample cloud mein ban raha hai (1-2 minute)..."); const d=await runTask("voice",[id,text,rate],s=>{ sm.textContent=`⏳ ${s}s`; });
+    map[key]=d.file; store.set("vsmap",map); await play(d.file); note($("#vMsg"),"Sample taiyar ✓"); }
+  catch(err){ note($("#vMsg"),err.message,true); } finally{ sm.disabled=false; sm.textContent=old; } };
+
+/* ---- VIDEOS ---- */
+async function loadVid(){
+  try{ const h=await readJSON(OUT.history), t=await readJSON("out/topics.json");
+    if(h){ store.set("hist",h); } if(t){ store.set("topq",t); } }catch(e){}
+  const h=store.get("hist",null), t=store.get("topq",null);
+  if(h){ $("#hiAge").textContent="Update: "+agoUtc(h.fetched);
+    $("#hiList").innerHTML=h.rows.length?h.rows.map(r=>`<div class="row" style="align-items:flex-start"><div style="min-width:0"><b>${esc(r.topic)}</b><div class="mut small">${esc(r.time)}${r.error?" · "+esc(r.error):""}</div>
+      ${Object.entries(r.links||{}).map(([k,u])=>`<a class="small" style="margin-right:10px" href="${safe(u)}" target="_blank" rel="noopener">${esc(k)} ↗</a>`).join("")}</div>
+      <span class="pill ${r.status==="UPLOADED"?"ok":r.status==="VIDEO_READY"?"warn":"bad"}">${r.status==="UPLOADED"?"Upload hua":r.status==="VIDEO_READY"?"Video taiyar":"Fail"}</span></div>`).join(""):'<span class="mut">Abhi koi record nahi.</span>'; }
+  if(t){ $("#tqCount").textContent="("+t.count+" bache)"; $("#tqList").innerHTML=t.next.length?t.next.map((x,i)=>`<div class="row"><span>${esc(x)}</span><button class="btn s" data-tq="${i}">Pehle banao</button></div>`).join(""):'<span class="mut">Abhi list khali hai. Home par "Naye topics banao" dabao.</span>'; window._tq=t.next; }
+}
+$("#hiGo").onclick=()=>loadVid();
+$("#tqList").onclick=e=>{ const b=e.target.closest("[data-tq]"); if(!b) return; opts.topic=window._tq[+b.dataset.tq]; saveOpts(); tab("home"); };
+
+/* ---- SETTINGS ---- */
+const appName=()=>store.get("appname","TechSamjho Remote");
+function applyName(){ $("#appName").textContent=appName(); document.title=appName(); $("#nameIn").value=appName(); }
+$("#nameSave").onclick=()=>{ const v=$("#nameIn").value.trim().slice(0,30); if(v){ store.set("appname",v); applyName(); } };
+$("#ghLink").href=`https://github.com/${OWNER}/${REPO}/actions`;
+$("#saveTok").onclick=()=>{ const v=$("#tok").value.trim(), m=$("#setupMsg");
   if(!/^(github_pat_|ghp_)/.test(v)){ m.hidden=false; m.textContent="Ye GitHub token jaisa nahi lag raha. github_pat_ se shuru hona chahiye."; return; }
-  token=v; try{ localStorage.setItem("ghtok",v); }catch(e){} $("#tok").value=""; m.hidden=true; show(); load(); };
+  token=v; try{ localStorage.setItem("ghtok",v); }catch(e){} $("#tok").value=""; m.hidden=true; show(); loadRuns(); };
 $("#forget").onclick=()=>{ if(!confirm("Is phone se token hata dein?")) return; token=""; try{ localStorage.removeItem("ghtok"); }catch(e){} show(); };
-const ASK={make:"Naya video banega aur YouTube + Instagram par upload hoga. Instagram par turant public hoga. Chalu karein?",
-  resume:"Pichla adhura kaam usi jagah se aage chalega (jo ho chuka wo dobara nahi hoga). Chalu karein?",refill:"Naye topics ki list banegi (upload nahi hoga). Chalu karein?"};
-async function dispatch(action){
-  if(!confirm(ASK[action])) return;
-  busy=true; $("#go").disabled=true; note("Bhej raha hoon...");
-  try{
-    const r=await fetch(API+"/dispatches",{method:"POST",headers:{...headers(),"Content-Type":"application/json"},body:JSON.stringify({ref:REF,inputs:{action}})});
-    if(r.status===204){ note("Shuru ho gaya ✓ Neeche 'Chal rahi hai' dikhega. 10-20 minute baad dekhna."); setTimeout(load,3000); }
-    else{ const t=await r.text(); let why=""; try{ why=JSON.parse(t).message||""; }catch(e){}
-      note(r.status===401||r.status===403?"Token ko Actions ki permission nahi hai. Token naya banao (Actions: Read and write).":r.status===404?"Workflow nahi mila. GitHub par default branch auto-upload karni hogi.":r.status===422?"Workflow is branch par nahi chal sakta ("+why+").":"Nahi hua ("+r.status+"): "+why,true); }
-  }catch(e){ note("Internet ki dikkat. Dobara try karo.",true); }
-  busy=false; load();
-}
-$("#go").onclick=()=>dispatch("make"); $("#resume").onclick=()=>dispatch("resume"); $("#refill").onclick=()=>dispatch("refill");
-/* app features: offline, install, notifications */
-let lastActive=null, lastRuns=null; try{ lastRuns=JSON.parse(localStorage.getItem("lastruns")||"null"); }catch(e){}
 const setOff=()=>{ $("#off").hidden=navigator.onLine; };
-addEventListener("online",()=>{ setOff(); load(); }); addEventListener("offline",setOff); setOff();
+addEventListener("online",()=>{ setOff(); loadRuns(); }); addEventListener("offline",setOff); setOff();
 if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
 let deferred=null;
 addEventListener("beforeinstallprompt",e=>{ e.preventDefault(); deferred=e; $("#install").hidden=false; });
@@ -144,10 +430,11 @@ if(/iphone|ipad/i.test(navigator.userAgent)&&!navigator.standalone) $("#iosHint"
 if("Notification" in window){ const nb=$("#notify"); nb.hidden=false; const upd=()=>{ nb.textContent=Notification.permission==="granted"?"Notification chalu ✓":"Run khatam hone par batao"; }; upd();
   nb.onclick=async()=>{ if(Notification.permission!=="granted") await Notification.requestPermission(); upd(); }; }
 function notifyDone(run){ if(!("Notification" in window)||Notification.permission!=="granted") return; const ok=run.conclusion==="success";
-  const t=ok?"Video ban gayi aur upload hui ✓":"Run fail hua ✗ (tap karke dekho)"; navigator.serviceWorker&&navigator.serviceWorker.ready.then(r=>r.showNotification("TechSamjho",{body:t,icon:"icons/icon-192.png"})).catch(()=>{}); }
-show(); load();
-const want=new URLSearchParams(location.search).get("do"); if(want&&ASK[want]&&token) setTimeout(()=>dispatch(want),600);
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden) load(); });
+  const t=ok?"Video ban gayi aur upload hui ✓":"Run fail hua ✗ (tap karke dekho)"; navigator.serviceWorker&&navigator.serviceWorker.ready.then(r=>r.showNotification(appName(),{body:t,icon:"icons/icon-192.png"})).catch(()=>{}); }
+applyName(); show(); renderHome(); renderPicks(); loadRuns();
+const start=new URLSearchParams(location.search).get("do");
+if(start&&ASK[start]&&token) setTimeout(()=>makeRun(start),600);
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) loadRuns(); });
 </script>
 </body>
 </html>

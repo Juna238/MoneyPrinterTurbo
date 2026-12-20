@@ -10,6 +10,22 @@ on:
         type: choice
         options: [make, resume, refill]
         default: make
+      topic:
+        description: "Apna topic (khali = list ka agla topic)"
+        type: string
+        default: ""
+      voice:
+        description: "Voice (khali = pehle wali). Jaise hi-IN-SwaraNeural-Female"
+        type: string
+        default: ""
+      rate:
+        description: "Voice speed (khali = normal). 0.5 se 2.0"
+        type: string
+        default: ""
+      clips:
+        description: "Pixabay clip ids, comma se (khali = apne aap)"
+        type: string
+        default: ""
   # To run by itself every day, remove the two '#' below (time is UTC; 03:30 UTC = 9:00 AM India).
   # schedule:
   #   - cron: "30 3 * * *"
@@ -44,6 +60,8 @@ jobs:
           COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
           UPLOAD_POST_API_KEY: ${{ secrets.UPLOAD_POST_API_KEY }}
           UPLOAD_POST_USER: ${{ secrets.UPLOAD_POST_USER }}
+          AUTO_VOICE: ${{ inputs.voice }}
+          AUTO_VOICE_RATE: ${{ inputs.rate }}
         run: |
           cp config.example.toml config.toml
           uv run python auto.py --setup-env
@@ -53,6 +71,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 cloud_state.py restore
+
+      - name: Apply the phone choices (topic, clips)
+        continue-on-error: true
+        env:
+          PHONE_TOPIC: ${{ inputs.topic }}
+          PHONE_CLIPS: ${{ inputs.clips }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: uv run python cloud_task.py prepare-make
 
       - name: Make video and upload
         id: run
@@ -84,6 +110,13 @@ jobs:
             error.log
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Publish history for the phone app (public-safe fields only)
+        if: always()
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 cloud_task.py history
 
       - name: Save progress for the next run
         if: always()

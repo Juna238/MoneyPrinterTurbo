@@ -1,0 +1,57 @@
+name: Studio task (phone app)
+
+# Small jobs started from the phone app: trending topics, clip search, voice sample, history.
+# Answers go to the public branch `phone-data` (never keys, never statistics, never unpublished videos).
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Kaunsa kaam"
+        type: choice
+        options: [trending, clips, voice, history]
+        default: trending
+      arg:
+        description: "Search text / voice name"
+        type: string
+        default: ""
+      arg2:
+        description: "Extra text (voice sample line)"
+        type: string
+        default: ""
+      arg3:
+        description: "Extra value (voice speed)"
+        type: string
+        default: ""
+      req:
+        description: "Request id (the app matches the answer with it)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phone-data
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install voice engine (only for voice samples)
+        if: ${{ inputs.task == 'voice' }}
+        run: pip install edge-tts
+
+      - name: Run task
+        env:
+          TASK: ${{ inputs.task }}
+          TASK_ARG: ${{ inputs.arg }}
+          TASK_ARG2: ${{ inputs.arg2 }}
+          TASK_ARG3: ${{ inputs.arg3 }}
+          TASK_REQ: ${{ inputs.req }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 cloud_task.py task "$TASK"

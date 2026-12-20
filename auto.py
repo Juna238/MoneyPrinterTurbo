@@ -158,6 +158,16 @@ def setup_from_env():
     app["auto_youtube_privacy"] = os.environ.get("YOUTUBE_PRIVACY", "private").strip() or "private"
     app["auto_platforms"] = split("PLATFORMS") or ["youtube", "instagram"]
     app["auto_thumbnail"] = os.environ.get("THUMBNAIL", "").strip().lower() in ("1", "true", "yes")
+    # Choices made in the phone app (Voice page). Empty = keep the default.
+    voice = os.environ.get("AUTO_VOICE", "").strip()
+    if re.fullmatch(r"[A-Za-z0-9:_-]{3,60}", voice):
+        app["auto_voice"] = voice
+    try:
+        rate = float(os.environ.get("AUTO_VOICE_RATE", "").strip() or 0)
+        if 0.5 <= rate <= 2.0:
+            app["auto_voice_rate"] = rate
+    except ValueError:
+        pass
     config.save_config()
     print("Cloud settings taiyar (keys chhupi hui hain).")
 
