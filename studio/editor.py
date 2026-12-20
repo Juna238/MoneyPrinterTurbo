@@ -142,9 +142,14 @@ def make_ass(cues, opts, path):
             text = c["text"].replace("{", "(").replace("}", ")")
             lines.append(f"Dialogue: 0,{ass_time(c['start'])},{ass_time(c['end'])},Default,,0,0,0,,{text}")
     t = opts.get("title")
-    if t and t.get("text"):
+    if isinstance(t, str):
+        t = {"text": t}
+    if isinstance(t, dict) and t.get("text"):
         text = re.sub(r"[{}\\]", "", str(t["text"]))[:80]
-        start, dur = float(t.get("start", 0)), min(15.0, max(1.0, float(t.get("dur", 3))))
+        try:
+            start, dur = float(t.get("start", 0)), min(15.0, max(1.0, float(t.get("dur", 3))))
+        except (TypeError, ValueError):
+            start, dur = 0.0, 3.0
         anim = {"fade": r"{\fad(400,400)}", "slide": r"{\move(540,330,540,260,0,350)\fad(250,300)}",
                 "pop": r"{\fscx60\fscy60\t(0,300,\fscx100\fscy100)\fad(150,250)}"}.get(t.get("anim"), r"{\fad(400,400)}")
         place = {"top": "", "middle": r"{\an5}", "bottom": r"{\an2}"}.get(t.get("pos"), "")
@@ -234,7 +239,10 @@ def render(data):
     font = common.path("resource", "fonts", "NotoSansDevanagari-Regular.ttf")
     if os.path.isfile(font):
         shutil.copy(font, fonts)
-    make_ass(cues, opts, os.path.join(path, "edit.ass"))
+    try:
+        make_ass(cues, opts, os.path.join(path, "edit.ass"))
+    except (OSError, ValueError, TypeError) as exc:
+        return {"ok": False, "error": f"Title/captions banane mein dikkat: {exc}"}
     total = round(sum(e - s for s, e in segs), 2)
     name = f"edit-{int(time.time())}.mp4"
     job = name

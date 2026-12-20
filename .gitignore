@@ -61,3 +61,5 @@ htmlcov/
 /clip_picks.json
 /storage/voice_previews/
 /storage/clips/
+/uploads.jsonl
+/tool_events.jsonl
