@@ -1,5 +1,8 @@
 name: Studio task (phone app)
 
+# The title carries the request id so the phone app can find exactly its own run.
+run-name: "Studio ${{ inputs.task }} ${{ inputs.req }}"
+
 # Small jobs started from the phone app: trending topics, clip search, voice sample, history.
 # Answers go to the public branch `phone-data` (never keys, never statistics, never unpublished videos).
 on:
@@ -30,8 +33,10 @@ on:
 permissions:
   contents: write
 
+# One group per run: with a shared group GitHub throws away a waiting run when a newer one arrives
+# (three quick taps on "Suno" cancelled two of them). cloud_task.py already publishes safely in parallel.
 concurrency:
-  group: phone-data
+  group: studio-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:

@@ -50,6 +50,51 @@ def voice_choice():
         return VOICE, 1.0, 1.0
 
 
+MUSIC_EXT = (".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg")
+MUSIC_DEFAULT_VOLUME = 0.15  # quiet enough that the voice stays clear
+
+
+def music_files():
+    """Songs that ship with the app (resource/songs) plus the user's own (storage/bgm)."""
+    names = set()
+    for folder in (os.path.join(ROOT, "resource", "songs"), os.path.join(ROOT, "storage", "bgm")):
+        if os.path.isdir(folder):
+            names.update(n for n in os.listdir(folder) if n.lower().endswith(MUSIC_EXT))
+    return sorted(names)
+
+
+def music_choice():
+    """(mode, file, volume) picked in the app: mode is 'none', 'random' or 'file'.
+    A bad or missing choice falls back to random music, a volume of 0 means no music."""
+    from app.config import config
+
+    a = config.app
+    wanted = str(a.get("auto_music") or "random").strip()
+    raw = a.get("auto_music_volume")
+    try:
+        volume = MUSIC_DEFAULT_VOLUME if raw in (None, "") else float(raw)
+    except (TypeError, ValueError):
+        volume = MUSIC_DEFAULT_VOLUME
+    volume = min(1.0, max(0.0, volume))
+    if wanted.lower() == "none" or volume == 0:
+        return "none", "", 0.0
+    if wanted.lower() == "random":
+        return "random", "", volume
+    if wanted in music_files():
+        return "file", wanted, volume
+    print(f"Chuna hua gaana '{wanted[:40]}' nahi mila, random music use hoga.", flush=True)
+    return "random", "", volume
+
+
+def music_args():
+    mode, name, volume = music_choice()
+    if mode == "none":
+        return ["--bgm-type", "none"]
+    if mode == "file":
+        return ["--bgm-type", "custom", "--bgm-file", name, "--bgm-volume", str(volume)]
+    return ["--bgm-type", "random", "--bgm-volume", str(volume)]
+
+
 def voice_chain():
     """Chosen voice first, then another free voice of the same language, then Gemini speech."""
     from app.config import config
@@ -166,6 +211,16 @@ def setup_from_env():
         rate = float(os.environ.get("AUTO_VOICE_RATE", "").strip() or 0)
         if 0.5 <= rate <= 2.0:
             app["auto_voice_rate"] = rate
+    except ValueError:
+        pass
+    # Background music chosen in the phone app (Sound section): none, random, or a song file name.
+    music = os.environ.get("AUTO_MUSIC", "").strip()
+    if re.fullmatch(r"[A-Za-z0-9 ._-]{1,80}", music):
+        app["auto_music"] = music
+    try:
+        level = os.environ.get("AUTO_MUSIC_VOLUME", "").strip()
+        if level and 0 <= float(level) <= 1:
+            app["auto_music_volume"] = float(level)
     except ValueError:
         pass
     config.save_config()
@@ -444,6 +499,7 @@ def with_retries(topic, attempts=3, job=None, script=None):
     import time
 
     last = None
+    daily_stop = False
     for number in range(1, attempts + 3):
         try:
             made = make_video(topic, job=job, script=script)
@@ -463,7 +519,7 @@ def with_retries(topic, attempts=3, job=None, script=None):
             switched = ""
             if any(k in str(exc).lower() for k in
                    ("429", "quota", "resource_exhausted", "rate limit", "api key", "api_key",
-                    "permission_denied", "pixabay", "no videos", "materials",
+                    "permission_denied", "unavailable", "high demand", "pixabay", "no videos", "materials",
                     "edge_tts", "edge-tts", "tts", "voice", "audio")):
                 switched = switch_to_fallback(exc)
                 if switched:
@@ -471,6 +527,10 @@ def with_retries(topic, attempts=3, job=None, script=None):
                     tool_event(error_tool(exc), "switched", switched)
                     if job:
                         jobs_event(job, "", "switched", switched)
+            if "[daily limit]" in str(exc).lower() and not switched:
+                # Waiting a minute cannot bring back a quota that resets tomorrow.
+                daily_stop = True
+                break
             if (not retryable and not switched) or number == attempts + 2:
                 break
             if switched:
@@ -478,7 +538,29 @@ def with_retries(topic, attempts=3, job=None, script=None):
             wait = 60 * number
             print(f"{wait} second ruk kar dobara try...")
             time.sleep(wait)
+    if daily_stop:
+        raise RuntimeError(f"{last} | KYA KARNA HAI: Gemini ka roz ka free limit khatam ho gaya aur koi backup nahi mila. "
+                           "Backup ke liye free GROQ_API_KEY (console.groq.com/keys) GitHub Secret ya SETUP.bat mein "
+                           "daalo, ya limit reset hone (roughly dopahar 1:30 baje India time) ke baad dobara chalao.")
     raise RuntimeError(f"{last} | KYA KARNA HAI: {diagnose(last)[1]}")
+
+
+REASON_HINTS = ("resource_exhausted", "quota", "unavailable", "high demand", "rate limit", "api key not valid",
+                "api_key_invalid", "permission_denied")
+
+
+def failure_reason(lines):
+    """The most useful error line of a failed run.
+
+    The pipeline's last ERROR line is only a summary ("failed to generate video script"). The real cause
+    (quota, busy server, bad key) is an earlier line, so that one is preferred: the fallback logic needs
+    to see it to switch the model or provider. A per-day quota is marked so nobody retries it in vain."""
+    errors = [x.strip() for x in lines if "ERROR" in x or "Error" in x]
+    for line in reversed(errors):
+        if any(h in line.lower() for h in REASON_HINTS):
+            daily = " [DAILY LIMIT]" if re.search(r"per ?day|per_day", line, re.I) else ""
+            return line[:240] + daily
+    return errors[-1] if errors else (lines[-1].strip() if lines else "no output")
 
 
 def run_cli(task_id, extra):
@@ -499,8 +581,7 @@ def run_cli(task_id, extra):
         with open(ERROR_LOG, "w", encoding="utf-8") as f:
             f.write(re.sub(r"((?:key|token|api_key|apikey)=)[^&\s'\"]+", r"\1***",
                            "".join(lines[-200:]), flags=re.I))
-        errors = [x.strip() for x in lines if "ERROR" in x or "Error" in x]
-        reason = errors[-1] if errors else (lines[-1].strip() if lines else "no output")
+        reason = failure_reason(lines)
         reason = re.sub(r"((?:key|token|api_key|apikey)=)[^&\s'\"]+", r"\1***", reason)
         raise RuntimeError(f"Video step fail: {reason[:300]} (poora error: error.log)")
 
@@ -645,7 +726,7 @@ def make_video(topic, job=None, script=None):
         final = str(uuid.uuid4())
         jobs_update(job, final_id=final, stage="video")
         args = ["--video-subject", topic, "--video-script", script_text, "--video-aspect", "9:16",
-                "--bgm-type", "none", "--no-subtitle-enabled"]
+                "--no-subtitle-enabled"] + music_args()
         if picks:
             print(f"Clip Finder ki {len(picks)} chuni hui clips use ho rahi hain.", flush=True)
             args += ["--video-source", "local", "--video-materials", ",".join(picks),

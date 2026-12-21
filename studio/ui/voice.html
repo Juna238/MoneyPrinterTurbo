@@ -23,6 +23,19 @@
     <div class="savebar"><button class="btn pri" id="vSave">Ye voice save karo</button><span class="muted" id="vNote"></span></div>
   </div>
   <div class="card">
+    <h2>Background music</h2>
+    <p class="sub">Video mein awaaz ke peeche halka gaana. Phone app wali choice aur ye ek hi cheez hai: yahan save karoge to PC par wahi use hogi. Gaane app ke saath aate hain (free). Apna gaana <code>storage/bgm</code> folder mein rakho, wo bhi yahan dikhega. Copyright ki zimmedari aapki hai: kisi video par claim aaye to gaana badal do.</p>
+    <div class="row">
+      <div><label class="f">Music</label><div class="seg" id="mMode"><button data-m="random" class="on">Random</button><button data-m="none">Koi music nahi</button><button data-m="song">Gaana chuno</button></div></div>
+      <div class="grow"></div>
+      <div><span class="muted">Abhi chuni hui:</span> <b id="mNow"></b></div>
+    </div>
+    <div style="margin-top:12px" id="mVolBox"><label class="f" for="mVol">Music ki awaaz: <span id="mVolV"></span></label><input type="range" id="mVol" min="0.05" max="0.5" step="0.05" value="0.15" style="width:100%"></div>
+    <div id="mSongs" class="grid g3" hidden></div>
+    <audio id="mPlayer" controls hidden style="width:100%;margin-top:10px"></audio>
+    <div class="savebar"><button class="btn pri" id="mSave">Music save karo</button><span class="muted" id="mNote"></span></div>
+  </div>
+  <div class="card">
     <h2>Bani hui video ki voice badlo</h2>
     <p class="sub">Video banne ke baad bhi voice badal sakte ho. Isse wahi script aur topic dobara naye video ke roop mein banta hai, chuni hui voice ke saath. Purani video delete nahi hoti. Upload tab hi hoga jab tum Videos page se karoge.</p>
     <div id="vRevo"></div>

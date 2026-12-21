@@ -98,6 +98,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px;margin:6px 0}
       <label class="mut small">Apna topic (khali = list ka agla topic)</label>
       <input class="in" id="topicIn" maxlength="120" placeholder="Jaise: iPhone 17 ke 5 naye features">
       <div class="row"><span>🎙 Voice: <b id="hVoice"></b></span><button class="btn s" data-tab="voice">Badlo</button></div>
+      <div class="row"><span>🎵 Music: <b id="hMusic"></b></span><button class="btn s" data-tab="voice">Badlo</button></div>
       <div class="row"><span>🎞 Clips: <b id="hClips"></b></span><button class="btn s" data-tab="clips">Chuno</button></div>
     </div>
     <div class="acts"><button class="btn" id="resume">↻ Adhura kaam aage chalao</button><button class="btn" id="refill">＋ Naye topics banao</button></div>
@@ -137,8 +138,19 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px;margin:6px 0}
 
   <!-- VOICE -->
   <section class="page" id="p-voice" hidden>
+    <div class="card" id="musicCard">
+      <h2>🎵 Background music</h2>
+      <p class="mut small" style="margin:0">Chuni hui: <b id="mCur"></b>. Video mein awaaz ke peeche halka gaana chalta hai.</p>
+      <div class="chips" id="mModes"></div>
+      <div id="mVolBox">
+        <label class="mut small">Music ki awaaz: <b id="mVolTxt"></b> (voice se halka rakho)</label>
+        <input type="range" id="mVol" min="0.05" max="0.5" step="0.05" value="0.15">
+      </div>
+      <div class="msg" id="mMsg" hidden></div>
+      <div id="mList" hidden></div>
+    </div>
     <div class="card">
-      <h2>Voice Studio</h2>
+      <h2>🎙 Voice Studio</h2>
       <p class="mut small" style="margin:0">Chuni hui voice: <b id="vCur"></b>. Agle video mein yahi use hogi.</p>
       <div class="chips" id="vChips"></div>
       <label class="mut small">Speed: <b id="vRateTxt">1.0x</b></label>
@@ -148,7 +160,8 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px;margin:6px 0}
       <div class="msg" id="vMsg" hidden></div>
     </div>
     <div id="vList"></div>
-    <p class="mut small">Sample cloud mein banta hai, 1-2 minute lagta hai. Gemini voices ka sample phone par nahi banta, par video mein chalti hain. Pitch badalna abhi supported nahi.</p>
+    <p class="mut small">Sample cloud mein banta hai, 1-2 minute lagta hai. Gemini voices ka sample phone par nahi banta, par video mein chalti hain. Pitch badalna abhi supported nahi. Sample mein awaaz na aaye to phone ka side wala silent switch check karo aur volume badhao.</p>
+    <p class="mut small">Music: ye 29 free gaane app ke saath aate hain. Apna gaana phone se upload nahi hota (PC app mein hota hai). Gaane ke copyright ki zimmedari aapki hai: kisi video par claim aaye to gaana badal dena.</p>
   </section>
 
   <!-- VIDEOS -->
@@ -195,7 +208,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px;margin:6px 0}
   <button data-tab="home" class="on"><span>🏠</span>Home</button>
   <button data-tab="trend"><span>📈</span>Trending</button>
   <button data-tab="clips"><span>🎞</span>Clips</button>
-  <button data-tab="voice"><span>🎙</span>Voice</button>
+  <button data-tab="voice"><span>🎙</span>Sound</button>
   <button data-tab="vid"><span>📋</span>Videos</button>
   <button data-tab="set"><span>⚙️</span>Settings</button>
 </nav>
@@ -213,7 +226,7 @@ const rid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).sli
 let token="", timer=null, busy=false, lastActive=null;
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
 try{ token=localStorage.getItem("ghtok")||""; }catch(e){}
-let opts=Object.assign({topic:"",voice:"",rate:1,clips:[]},store.get("opts",{}));
+let opts=Object.assign({topic:"",voice:"",rate:1,clips:[],music:"random",mvol:0.15},store.get("opts",{}));
 const saveOpts=()=>{ store.set("opts",opts); renderHome(); };
 const H=()=>({"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"});
 
@@ -239,9 +252,14 @@ async function dispatch(file,inputs){
   const r=await fetch(`${BASE}/actions/workflows/${file}/dispatches`,{method:"POST",headers:{...H(),"Content-Type":"application/json"},body:JSON.stringify({ref:REF,inputs})});
   if(r.status!==204) throw new Error(await dispatchErr(r));
 }
-async function failedRun(since){
-  try{ const r=await fetch(`${BASE}/actions/workflows/${TASK}/runs?per_page=5`,{headers:H(),cache:"no-store"}); if(!r.ok) return "";
-    const d=await r.json(); const x=(d.workflow_runs||[]).find(x=>new Date(x.created_at)>=new Date(since-30000)&&x.status==="completed"&&x.conclusion!=="success"); return x?x.html_url:""; }catch(e){ return ""; }
+async function failedRun(since,req){
+  /* The run title is "Studio <task> <req>", so our own run is found exactly. A run that was only
+     replaced by a newer one (cancelled) is not a failure of ours. */
+  try{ const r=await fetch(`${BASE}/actions/workflows/${TASK}/runs?per_page=10`,{headers:H(),cache:"no-store"}); if(!r.ok) return "";
+    const runs=(d=>d.workflow_runs||[])(await r.json()).filter(x=>new Date(x.created_at)>=new Date(since-30000));
+    const mine=runs.find(x=>String(x.display_title||"").includes(req));
+    const x=mine||(runs.some(y=>/^Studio \w+ /.test(y.display_title||""))?null:runs.find(y=>y.conclusion==="failure"));
+    return x&&x.status==="completed"&&x.conclusion!=="success"?x.html_url:""; }catch(e){ return ""; }
 }
 /* start a cloud task and wait until its answer file carries our request id */
 async function runTask(task,args,status){
@@ -252,7 +270,7 @@ async function runTask(task,args,status){
     status&&status(Math.round((Date.now()-t0)/1000));
     let d=null; try{ d=await readJSON(OUT[task]); }catch(e){}
     if(d&&d.req===req) return d;
-    if(i%3===2){ const f=await failedRun(t0); if(f) throw new Error("Cloud kaam fail hua. Log dekho: "+f); }
+    if(i%3===2){ const f=await failedRun(t0,req); if(f) throw new Error("Cloud kaam fail hua. Log dekho: "+f); }
   }
   throw new Error("5 minute mein jawab nahi aaya. GitHub → Actions mein 'Studio task (phone app)' dekho.");
 }
@@ -262,7 +280,7 @@ function agoUtc(t){ return t?ago(String(t).replace(" UTC","Z").replace(" ","T"))
 async function withBusy(btn,fn){ const old=btn.textContent; btn.disabled=true; try{ await fn(s=>{ btn.textContent=`⏳ ${s} sec...`; }); } finally{ btn.disabled=false; btn.textContent=old; } }
 
 /* ---- tabs ---- */
-const hooks={trend:()=>loadTrend(),vid:()=>loadVid(),voice:()=>renderVoice(),clips:()=>renderPicks()};
+const hooks={trend:()=>loadTrend(),vid:()=>loadVid(),voice:()=>{ renderMusic(); renderVoice(); },clips:()=>renderPicks()};
 function tab(id){
   $$(".page").forEach(p=>p.hidden=p.id!=="p-"+id);
   $$("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===id));
@@ -275,6 +293,7 @@ function show(){ $("#setup").hidden=!!token; $("#app").hidden=!token; $("#tabs")
 const label=r=>r.status!=="completed"?[r.status==="queued"?"Line mein":"Chal rahi hai","run"]:r.conclusion==="success"?["Ho gaya","ok"]:r.conclusion==="cancelled"?["Roki gayi","bad"]:["Fail","bad"];
 function renderHome(){
   $("#topicIn").value=opts.topic; $("#hVoice").textContent=voiceName(opts.voice)+(Number(opts.rate)!==1?` (${opts.rate}x)`:"");
+  $("#hMusic").textContent=musicName();
   $("#hClips").textContent=opts.clips.length?`${opts.clips.length} chuni`:"apne aap";
 }
 $("#topicIn").addEventListener("input",e=>{ opts.topic=e.target.value.trim(); store.set("opts",opts); });
@@ -294,13 +313,13 @@ async function loadRuns(){
     timer=setTimeout(loadRuns,active?10000:30000);
   }catch(e){ $("#runs").innerHTML=(cached&&cached.length?'<span class="mut">Internet nahi: purana data (pichli baar ka):</span>'+cached.map(x=>{const [t,c]=label(x);return `<div class="row"><b>Run #${x.run_number}</b><span class="pill ${c}">${t}</span></div>`}).join(""):'<span class="mut">Internet check karo. Dobara koshish ho rahi hai...</span>'); timer=setTimeout(loadRuns,10000); }
 }
-function summary(){ return `Topic: ${opts.topic||"list ka agla"}\nVoice: ${voiceName(opts.voice)}${Number(opts.rate)!==1?" ("+opts.rate+"x)":""}\nClips: ${opts.clips.length?opts.clips.length+" chuni":"apne aap"}`; }
+function summary(){ return `Topic: ${opts.topic||"list ka agla"}\nVoice: ${voiceName(opts.voice)}${Number(opts.rate)!==1?" ("+opts.rate+"x)":""}\nMusic: ${musicName()}\nClips: ${opts.clips.length?opts.clips.length+" chuni":"apne aap"}`; }
 const ASK={make:()=>"Naya video banega aur YouTube (private) + Instagram (turant public) par upload hoga.\n\n"+summary()+"\n\nChalu karein?",
   resume:()=>"Pichla adhura kaam usi jagah se aage chalega. Chalu karein?",refill:()=>"Naye topics ki list banegi (upload nahi hoga). Chalu karein?"};
 async function makeRun(action,extra){
   if(!confirm(ASK[action]())) return;
   busy=true; $("#go").disabled=true; note($("#msg"),"Bhej raha hoon...");
-  const inputs={action}; if(action==="make"){ if(opts.topic) inputs.topic=opts.topic; if(opts.voice) inputs.voice=opts.voice; if(Number(opts.rate)!==1) inputs.rate=String(opts.rate); if(opts.clips.length) inputs.clips=opts.clips.map(c=>c.id).join(","); }
+  const inputs={action}; if(action==="make"){ if(opts.topic) inputs.topic=opts.topic; if(opts.voice) inputs.voice=opts.voice; if(Number(opts.rate)!==1) inputs.rate=String(opts.rate); if(opts.clips.length) inputs.clips=opts.clips.map(c=>c.id).join(","); if(opts.music&&opts.music!=="random") inputs.music=opts.music; if(opts.music!=="none"&&Number(opts.mvol)!==0.15) inputs.music_volume=String(opts.mvol); }
   try{ await dispatch(MAKE,inputs); note($("#msg"),"Shuru ho gaya ✓ Neeche 'Chal rahi hai' dikhega. 10-20 minute baad dekhna."); if(action==="make"&&opts.clips.length){ opts.clips=[]; opts.topic=""; saveOpts(); } setTimeout(loadRuns,3000); }
   catch(e){ note($("#msg"),e.message||"Internet ki dikkat. Dobara try karo.",true); }
   busy=false; loadRuns();
@@ -389,12 +408,45 @@ $("#vList").onclick=async e=>{
   if(pk){ opts.voice=pk.dataset.vpick===DEFAULT_VOICE?"":pk.dataset.vpick; saveOpts(); renderVoice(); note($("#vMsg"),"Voice chuni gayi ✓ Agle video mein use hogi."); return; }
   if(!sm) return; const id=sm.dataset.vsample, slot=sm.closest(".card").querySelector(".vslot"), text=$("#vText").value.trim(), rate=String(opts.rate);
   const key="vs|"+id+"|"+rate+"|"+text, map=store.get("vsmap",{});
-  const play=async path=>{ const blob=await readFile(path,true); if(!blob) throw new Error("gone"); slot.innerHTML='<audio controls autoplay></audio>'; slot.firstChild.src=URL.createObjectURL(blob); };
+  const play=async path=>{ const blob=await readFile(path,true); if(!blob) throw new Error("gone");
+    /* GitHub sends the file with a generic type; iPhone Safari then shows a player but stays silent. Label it as mp3. */
+    const mp3=new Blob([await blob.arrayBuffer()],{type:"audio/mpeg"});
+    slot.innerHTML='<audio controls playsinline preload="auto"></audio>'; const a=slot.firstChild; a.src=URL.createObjectURL(mp3);
+    try{ await a.play(); }catch(e){ note($("#vMsg"),"Taiyar ✓ Upar ▶ dabao. Awaaz na aaye to silent switch aur volume dekho."); } };
   if(map[key]){ try{ await play(map[key]); return; }catch(err){} }
   sm.disabled=true; const old=sm.textContent;
   try{ note($("#vMsg"),"Sample cloud mein ban raha hai (1-2 minute)..."); const d=await runTask("voice",[id,text,rate],s=>{ sm.textContent=`⏳ ${s}s`; });
     map[key]=d.file; store.set("vsmap",map); await play(d.file); note($("#vMsg"),"Sample taiyar ✓"); }
   catch(err){ note($("#vMsg"),err.message,true); } finally{ sm.disabled=false; sm.textContent=old; } };
+
+/* ---- MUSIC ---- */
+const SONGS=[...Array(30).keys()].filter(n=>n!==26).map(n=>"output"+String(n).padStart(3,"0")+".mp3");
+function songLabel(f){ return "Gaana "+(parseInt(f.slice(6,9),10)+1); }
+function musicName(){ return opts.music==="none"?"Koi nahi":(SONGS.includes(opts.music)?songLabel(opts.music):"Random")+" ("+Math.round(opts.mvol*100)+"%)"; }
+const SONG_URL=f=>`https://raw.githubusercontent.com/${OWNER}/${REPO}/${REF}/resource/songs/${f}`;
+let mOpen=false, mAudio=null;
+function renderMusic(){
+  const mode=opts.music==="none"?"none":(SONGS.includes(opts.music)||mOpen?"song":"random");
+  $("#mCur").textContent=musicName(); $("#mVol").value=opts.mvol; $("#mVolTxt").textContent=Math.round(opts.mvol*100)+"%";
+  $("#mVolBox").hidden=mode==="none";
+  $("#mModes").innerHTML=[["random","Random"],["none","Koi music nahi"],["song","Gaana chuno"]].map(([k,t])=>`<span class="chip ${k===mode?"on":""}" data-mm="${k}">${t}</span>`).join("");
+  $("#mList").hidden=!(mOpen||mode==="song");
+  $("#mList").innerHTML=SONGS.map(f=>`<div class="row"><div><b>${songLabel(f)}</b>${f===opts.music?' <span class="pill ok">Chuna hua</span>':""}</div>
+    <div style="display:flex;gap:6px"><button class="btn s" data-msong="${f}">▶ Suno</button><button class="btn s ${f===opts.music?"on":""}" data-mpick="${f}">${f===opts.music?"✓":"Chuno"}</button></div></div>`).join("");
+}
+$("#mModes").onclick=e=>{ const c=e.target.closest("[data-mm]"); if(!c) return; const k=c.dataset.mm;
+  if(k==="song"){ mOpen=true; if(!SONGS.includes(opts.music)){ renderMusic(); note($("#mMsg"),"Neeche se ek gaana chuno."); $("#mList").hidden=false; return; } }
+  else { mOpen=false; opts.music=k; note($("#mMsg"),k==="none"?"Video mein koi music nahi lagega.":"Har video mein apne aap alag gaana lagega ✓"); }
+  saveOpts(); renderMusic(); };
+$("#mVol").oninput=e=>{ opts.mvol=Math.round(+e.target.value*100)/100; $("#mVolTxt").textContent=Math.round(opts.mvol*100)+"%"; $("#mCur").textContent=musicName(); store.set("opts",opts); };
+$("#mVol").onchange=()=>renderHome();
+$("#mList").onclick=e=>{
+  const pk=e.target.closest("[data-mpick]"), pl=e.target.closest("[data-msong]");
+  if(pk){ opts.music=pk.dataset.mpick; mOpen=true; saveOpts(); renderMusic(); note($("#mMsg"),songLabel(opts.music)+" chuna gaya ✓ Agle video mein lagega."); return; }
+  if(pl){ const f=pl.dataset.msong, slot=pl.closest(".row"); let a=slot.nextElementSibling&&slot.nextElementSibling.classList.contains("mplay")?slot.nextElementSibling:null;
+    if(mAudio&&mAudio!==(a&&a.firstChild)){ try{ mAudio.pause(); }catch(x){} }
+    if(!a){ $$("#mList .mplay").forEach(x=>x.remove()); a=document.createElement("div"); a.className="mplay"; a.innerHTML='<audio controls playsinline preload="auto"></audio>'; slot.after(a); a.firstChild.src=SONG_URL(f); }
+    mAudio=a.firstChild; mAudio.volume=Math.min(1,Math.max(0.05,opts.mvol*3)); mAudio.play().catch(()=>note($("#mMsg"),"Upar ▶ dabao. Awaaz na aaye to silent switch aur volume dekho.")); } };
 
 /* ---- VIDEOS ---- */
 async function loadVid(){

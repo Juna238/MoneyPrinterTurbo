@@ -1450,7 +1450,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         )
         self.assertEqual(captured["model"], "gemini-test-model")
         self.assertEqual(captured["contents"], "Say hello")
-        self.assertEqual(captured["config"].max_output_tokens, 2048)
+        self.assertEqual(captured["config"].max_output_tokens, 8192)
         self.assertTrue(captured["closed"])
 
     def test_cloudflare_requires_account_id_before_request(self):

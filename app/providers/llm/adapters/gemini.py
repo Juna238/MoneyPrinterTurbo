@@ -30,7 +30,9 @@ def generate(*, prompt, model_name, llm_provider, api_key, base_url, request_tim
         temperature=0.5,
         top_p=1,
         top_k=1,
-        max_output_tokens=2048,
+        # Gemini 2.5/3 "thinking" models count their hidden reasoning against this limit, and Hindi
+        # (Devanagari) text needs many tokens, so 2048 cut scripts off (finish_reason=MAX_TOKENS).
+        max_output_tokens=8192,
         safety_settings=[
             types.SafetySetting(
                 category="HARM_CATEGORY_HARASSMENT",

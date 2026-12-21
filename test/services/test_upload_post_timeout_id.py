@@ -60,3 +60,19 @@ class TestUploadPostTimeoutId(unittest.TestCase):
             self.assertIn("unconfirmed", result["error"])
             self.assertEqual(result["request_id"], dict(post.call_args.kwargs["data"])["request_id"])
             self.assertEqual(post.call_count, 1)
+
+    def test_server_reason_for_a_rejected_upload_is_kept_and_a_non_text_body_is_ignored(self):
+        config = {"upload_post_enabled": True, "upload_post_api_key": "test-key", "upload_post_username": "creator"}
+        for body, expected in (('{"message": "YouTube channel not verified"}', "YouTube channel not verified"), (Mock(), "bad platform")):
+            with self.subTest(body=type(body).__name__), tempfile.TemporaryDirectory() as directory:
+                video = Path(directory) / "video.mp4"
+                video.write_bytes(b"local fixture")
+                response = Mock(status_code=400, text=body)
+                response.raise_for_status.side_effect = requests.exceptions.HTTPError("bad platform", response=response)
+                with patch("app.services.upload_post.config.app", config), patch(
+                    "app.services.upload_post.requests.post", return_value=response
+                ):
+                    result = UploadPostService().upload_video(str(video), "title", platforms=["tiktok"])
+                self.assertFalse(result["success"])
+                self.assertIn(expected, result["error"])
+                self.assertNotIn("unconfirmed", result["error"])

@@ -124,5 +124,58 @@ def save(data):
     return {"ok": True, "language": language_of(voice)}
 
 
-GET = {"/api/voices": listing, "/api/voice/preview": preview}
-POST = {"/api/voice/save": save}
+# ---- Background music (same choice the phone app makes) ----
+MUSIC_EXT = (".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg")
+MUSIC_DEFAULT_VOLUME = 0.15
+
+
+def songs():
+    """Songs that ship with the app (resource/songs) plus the user's own (storage/bgm)."""
+    found = {}
+    for folder in (common.path("storage", "bgm"), common.path("resource", "songs")):
+        if os.path.isdir(folder):
+            for name in os.listdir(folder):
+                if name.lower().endswith(MUSIC_EXT):
+                    found[name] = os.path.join(folder, name)
+    return found
+
+
+def music_current():
+    app, _ = common.app_config()
+    raw = app.get("auto_music_volume")
+    try:
+        volume = MUSIC_DEFAULT_VOLUME if raw in (None, "") else float(raw)
+    except (TypeError, ValueError):
+        volume = MUSIC_DEFAULT_VOLUME
+    return {"music": str(app.get("auto_music") or "random"), "volume": min(1.0, max(0.0, volume))}
+
+
+def music_listing(_params):
+    return {"songs": sorted(songs()), "current": music_current()}
+
+
+def music_file(params):
+    path = songs().get(str(params.get("name", "")))
+    if not path:
+        return {"error": "Ye gaana list mein nahi hai."}
+    with open(path, "rb") as f:
+        return (f.read(), "audio/mpeg" if path.lower().endswith(".mp3") else "application/octet-stream")
+
+
+def music_save(data):
+    app, config = common.app_config()
+    music = str(data.get("music", ""))
+    if music not in ("none", "random") and music not in songs():
+        return {"ok": False, "error": "Ye gaana list mein nahi hai."}
+    try:
+        volume = min(1.0, max(0.0, float(data.get("volume", MUSIC_DEFAULT_VOLUME))))
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "Music ki awaaz sahi nahi hai."}
+    app["auto_music"], app["auto_music_volume"] = music, volume
+    config.save_config()
+    return {"ok": True}
+
+
+GET = {"/api/voices": listing, "/api/voice/preview": preview, "/api/music": music_listing,
+       "/api/music/file": music_file}
+POST = {"/api/voice/save": save, "/api/music/save": music_save}

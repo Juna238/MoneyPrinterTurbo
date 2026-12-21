@@ -26,6 +26,14 @@ on:
         description: "Pixabay clip ids, comma se (khali = apne aap)"
         type: string
         default: ""
+      music:
+        description: "Background music: none, random, ya gaane ka naam (jaise output005.mp3). Khali = random"
+        type: string
+        default: ""
+      music_volume:
+        description: "Music volume 0 se 1 (khali = 0.15, halka)"
+        type: string
+        default: ""
   # To run by itself every day, remove the two '#' below (time is UTC; 03:30 UTC = 9:00 AM India).
   # schedule:
   #   - cron: "30 3 * * *"
@@ -62,6 +70,8 @@ jobs:
           UPLOAD_POST_USER: ${{ secrets.UPLOAD_POST_USER }}
           AUTO_VOICE: ${{ inputs.voice }}
           AUTO_VOICE_RATE: ${{ inputs.rate }}
+          AUTO_MUSIC: ${{ inputs.music }}
+          AUTO_MUSIC_VOLUME: ${{ inputs.music_volume }}
         run: |
           cp config.example.toml config.toml
           uv run python auto.py --setup-env

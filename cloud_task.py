@@ -19,6 +19,7 @@ import glob
 import hashlib
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -74,7 +75,7 @@ def publish(files, message="phone data"):
     """files: {relative path: bytes}. Existing files stay; one commit replaces the branch (no history growth).
     If another run changed the branch in the meantime the push is refused and the whole step is repeated."""
     last = ""
-    for attempt in range(5):
+    for attempt in range(8):
         tmp = tempfile.mkdtemp()
         try:
             seen = fetch_existing(tmp)
@@ -97,7 +98,7 @@ def publish(files, message="phone data"):
             last = (pushed.stderr or "").replace(os.environ.get("GITHUB_TOKEN", "x" * 40), "***")[-300:]
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        time.sleep(2 + attempt * 2)
+        time.sleep(1 + attempt + random.random() * 3)
     raise SystemExit("Publish nahi hua: " + last)
 
 

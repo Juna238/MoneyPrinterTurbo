@@ -348,7 +348,8 @@ class UploadPostService:
             )
             error = str(e)
             # Upload-Post explains a 4xx in the response body; keep that reason.
-            body = getattr(getattr(e, "response", None), "text", "") or ""
+            body = getattr(getattr(e, "response", None), "text", "")
+            body = body if isinstance(body, str) else ""
             if body.strip():
                 error += f" | server said: {body.strip()[:400]}"
             if uncertain_outcome:
