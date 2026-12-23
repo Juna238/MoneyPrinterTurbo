@@ -1,7 +1,7 @@
 (function(){
   const ICON='<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>';
   let T=null, reg="", safe=false, timer=null, extra={}, loading=false;
-  const bar=(n,c)=>`<div style="height:6px;background:#0b0d19;border-radius:4px;overflow:hidden"><div style="width:${n}%;height:100%;background:${c}"></div></div>`;
+  const bar=(n,c)=>`<div style="height:6px;background:var(--line);border-radius:4px;overflow:hidden"><div style="width:${n}%;height:100%;background:${c}"></div></div>`;
   const riskCls={"Lower":"ok","Medium":"warn","Higher":"fail"};
   function draw(){ if(!T){ return; }
     $("#trUpdated").textContent="Aakhri update: "+T.updated+" · "+T.items.length+" topics";
@@ -22,7 +22,7 @@
           ${heads.length?`<div style="margin-top:8px">${heads.map(h=>`<div style="font-size:13px">• <a href="${esc(h.url||h.link||"#")}" target="_blank" rel="noopener">${esc(h.title)}</a> <span class="muted">${esc(h.source||"")}</span></div>`).join("")}</div>`:""}
           ${x.verify&&!x.verify.ok?`<div class="hint">Sources check nahi ho paya: ${esc(x.verify.error)}</div>`:""}
           ${x.verify&&x.verify.ok?`<div class="muted" style="margin-top:6px">Google News par ${x.verify.publishers} alag publishers mile${x.verify.publishers<3?" (kam: pehle doosre source se confirm karo)":""}.</div>`:""}
-          ${x.brief?`<div class="hint" style="white-space:pre-wrap;background:rgba(34,211,238,.07);border-color:rgba(34,211,238,.35);color:#cdeff6">${esc(x.brief)}</div>`:""}
+          ${x.brief?`<div class="hint" style="white-space:pre-wrap;background:rgba(34,211,238,.07);border-color:rgba(34,211,238,.35);color:var(--ink2)">${esc(x.brief)}</div>`:""}
           <div class="btns" style="margin-top:10px"><button class="btn sm" data-tv="${n}">Sources check karo</button><button class="btn sm" data-tb="${n}">AI research note</button><button class="btn sm pri" data-tu="${n}">Is topic par video banao</button></div>
         </div></div></div>`; }).join("");
     $("#trList")._items=items; }

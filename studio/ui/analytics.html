@@ -1,9 +1,64 @@
+<style>
+#page-analytics .an-head{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:flex-start}
+#page-analytics .an-head h2{font-size:18px}#page-analytics .an-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+#page-analytics #anUpdated{margin-top:8px;font-size:12.5px}
+#page-analytics .an-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:16px}
+#page-analytics .an-tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow);display:flex;gap:13px;align-items:flex-start;min-width:0}
+#page-analytics .an-tile .k{color:var(--mut);font-size:12.5px;font-weight:650}
+#page-analytics .an-tile .v{font-size:28px;font-weight:800;line-height:1.15;margin-top:2px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#page-analytics .an-tile .v.na{color:var(--dim);font-size:20px;font-weight:700;padding:4px 0}
+#page-analytics .an-tile .s{color:var(--mut);font-size:12px;margin-top:3px}
+#page-analytics .trend{display:inline-flex;align-items:center;gap:4px;border-radius:20px;padding:1px 8px;font-size:12px;font-weight:700;margin-top:6px;background:var(--chip);color:var(--mut)}
+#page-analytics .trend.up{color:var(--ok-ink);background:rgba(var(--ok-rgb),.12)}#page-analytics .trend.down{color:var(--bad-ink);background:rgba(var(--bad-rgb),.12)}
+#page-analytics .an-ch{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+#page-analytics .an-series{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}
+#page-analytics .an-series button{border:1px solid var(--line2);background:var(--card);color:var(--mut);border-radius:20px;padding:6px 13px;cursor:pointer;font-weight:650;font-size:13px}
+#page-analytics .an-series button.on{color:var(--nav-on-ink);background:var(--nav-on-bg);border-color:transparent}
+#page-analytics #anRangeNote{font-size:12.5px;margin:8px 0 4px}
+#page-analytics #anChart{position:relative;min-height:60px}
+#page-analytics #anChart svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
+#page-analytics #anChart svg:focus-visible{outline:2px solid var(--acc);outline-offset:4px;border-radius:8px}
+#page-analytics .gridl{stroke:var(--line);stroke-width:1}#page-analytics .axl{fill:var(--mut);font-size:11.5px}
+#page-analytics .an-tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line2);border-radius:10px;padding:7px 11px;box-shadow:var(--pop-shadow);white-space:nowrap;font-size:12px;color:var(--mut);z-index:2}
+#page-analytics .an-tip b{display:block;color:var(--ink);font-size:16px}
+#page-analytics details{margin:10px 0 0;background:transparent}
+#page-analytics .an-dt{max-height:260px;overflow:auto;padding-bottom:10px}
+#page-analytics .an-conn{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+#page-analytics .an-conn .tx{flex:1;min-width:200px}#page-analytics .an-conn h2{margin-bottom:3px}
+#page-analytics .an-more{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+#page-analytics .an-more div{border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+#page-analytics .an-more small{color:var(--mut);display:block;font-size:12px}#page-analytics .an-more b{font-size:18px;overflow-wrap:anywhere}
+#page-analytics .hrow{display:grid;grid-template-columns:52px minmax(0,1fr) 112px 92px 104px 150px;gap:12px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}
+#page-analytics .hrow:last-child{border-bottom:0}
+#page-analytics .hrow.hh{color:var(--mut);font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;padding:6px 0;font-weight:700}
+#page-analytics .thumbx{width:52px;aspect-ratio:9/14;border-radius:9px;object-fit:cover;background:var(--chip);display:grid;place-items:center;color:var(--acc)}
+#page-analytics .thumbx svg{width:18px;height:18px;fill:currentColor}
+#page-analytics .ttl{font-weight:650;overflow-wrap:anywhere}#page-analytics .why{color:var(--bad-ink);font-size:12.5px;margin-top:3px;overflow-wrap:anywhere}
+#page-analytics .hrow .vw{display:flex;flex-direction:column;gap:6px;align-items:flex-start;min-width:0}
+@media(max-width:1100px){#page-analytics .an-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+  #page-analytics .hrow.hh{display:none}
+  #page-analytics .hrow{grid-template-columns:52px minmax(0,1fr) auto;grid-template-areas:"th tt st" "th dt pf" "th vw vw";gap:4px 12px;align-items:center}
+  #page-analytics .hrow>.c-th{grid-area:th;align-self:start}#page-analytics .hrow>.c-tt{grid-area:tt}#page-analytics .hrow>.c-st{grid-area:st;justify-self:end}
+  #page-analytics .hrow>.c-dt{grid-area:dt}#page-analytics .hrow>.c-pf{grid-area:pf;justify-self:end}#page-analytics .hrow>.c-vw{grid-area:vw}
+}
+@media(max-width:480px){#page-analytics .an-tiles{grid-template-columns:1fr}#page-analytics .an-actions{width:100%;justify-content:space-between}}
+</style>
 <section class="page" id="page-analytics">
+  <div class="card an-head">
+    <div><h2>Channel analytics</h2><p class="sub" style="margin:0">YouTube aur Instagram ke latest numbers, official Upload-Post analytics API se. Jo number nahi milta wo "available nahi" dikhta hai, kuch bhi andaza se nahi bharta.</p>
+      <div class="muted" id="anUpdated" role="status" aria-live="polite">Load nahi hua</div></div>
+    <div class="an-actions"><label class="switch"><input type="checkbox" id="anAuto" checked> Auto refresh (2 min)</label><button class="btn pri" id="anRefresh">↻ Refresh</button></div>
+  </div>
+  <div id="anConnect"></div>
+  <div class="an-tiles" id="anTiles"></div>
   <div class="card">
-    <div class="row" style="justify-content:space-between"><div><h2>Channel analytics</h2><p class="sub" style="margin:0">YouTube aur Instagram ke latest numbers, official Upload-Post analytics API se (jo accounts aapne connect kiye hain). Jo number nahi milta wo "available nahi" dikhta hai, kuch bhi andaza se nahi bharta.</p></div>
-      <div class="btns"><label class="chk"><input type="checkbox" id="anAuto" checked> Auto refresh (2 min)</label><button class="btn pri sm" id="anRefresh">Refresh</button></div></div>
-    <div class="muted" id="anUpdated" style="margin-top:8px">Load nahi hua</div>
+    <div class="an-ch"><h2>Reach Overview</h2><div class="seg" id="anRange" role="group" aria-label="Kitne din"><button data-d="7">7 din</button><button data-d="30" class="on">30 din</button><button data-d="90">90 din</button></div></div>
+    <div class="an-series" id="anSeries"></div>
+    <div class="muted" id="anRangeNote"></div>
+    <div id="anChart"></div>
+    <details id="anTableBox" hidden><summary>Data table dekho</summary><div class="an-dt" id="anTable"></div></details>
   </div>
   <div id="anPlat"></div>
-  <div class="card"><h2>Upload history</h2><p class="sub">Aapki recent uploads: kahan gayi, link, aur fail hui to wajah.</p><div id="anHist"></div></div>
+  <div class="card"><h2>Upload history</h2><p class="sub">Aapki recent uploads: kahan gayi, link, views aur fail hui to wajah.</p><div id="anHist"></div></div>
 </section>

@@ -5,6 +5,7 @@ so no extra login is needed. Nothing is invented: a platform that does not answe
 "not available" with the reason it gave.
 """
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -15,6 +16,7 @@ from . import common
 BASE = "https://api.upload-post.com/api"
 CACHE = {}
 TTL = 60
+DAY = re.compile(r"^\d{4}-\d{2}-\d{2}")
 NICE = {"followers": "Followers", "subscribers": "Subscribers", "views": "Views", "reach": "Reach",
         "impressions": "Impressions", "profileViews": "Profile views", "likes": "Likes", "comments": "Comments",
         "shares": "Shares", "saves": "Saves", "watch_time_minutes": "Watch time (minutes)",
@@ -57,16 +59,22 @@ def flatten(obj):
         if isinstance(v, (int, float)):
             tiles.append({"key": k, "label": NICE.get(k, k.replace("_", " ").capitalize()), "value": v})
         elif isinstance(v, list) and "series" in k.lower() and v:
-            vals = []
+            vals, dates = [], []
             for p in v:
                 if isinstance(p, (int, float)):
                     vals.append(p)
+                    dates.append("")
                 elif isinstance(p, dict):
                     nums = [x for x in p.values() if isinstance(x, (int, float)) and not isinstance(x, bool)]
                     if nums:
                         vals.append(nums[-1])
+                        day = p.get("date")
+                        dates.append(day[:10] if isinstance(day, str) and DAY.match(day) else "")
             if len(vals) > 1:
-                series.append({"key": k, "label": k.replace("_", " ").capitalize(), "values": vals[-60:]})
+                item = {"key": k, "label": k.replace("_", " ").capitalize(), "values": vals[-60:]}
+                if all(dates):  # the chart only gets date labels when every point really has a date
+                    item["dates"] = dates[-60:]
+                series.append(item)
     return tiles, series
 
 
@@ -85,8 +93,9 @@ def overview(params):
                 out.append({"platform": platform, "ok": False, "error": str(block.get("error"))[:240]})
                 continue
             tiles, series = flatten(block)
+            metric = block.get("metric_type") if isinstance(block, dict) else ""  # "reach" or "views"
             out.append({"platform": platform, "ok": True, "tiles": tiles, "series": series,
-                        "empty": not tiles and not series})
+                        "metric": str(metric or "")[:20], "empty": not tiles and not series})
         except ValueError as exc:
             out.append({"platform": platform, "ok": False, "error": str(exc)[:240]})
         except Exception as exc:

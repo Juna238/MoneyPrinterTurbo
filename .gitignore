@@ -49,6 +49,7 @@ htmlcov/
 
 # automation
 /history.txt
+/history_long.txt
 /error.log
 /auto_run.log
 /panel.log

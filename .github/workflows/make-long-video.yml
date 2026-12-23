@@ -1,0 +1,130 @@
+name: Make Long video and upload
+
+# Separate from the Shorts workflow: 16:9, about 7 minutes, YouTube only.
+# Start it by hand (Actions tab -> Run workflow) or from the phone app (Long video card).
+# Keys live in GitHub Secrets (Settings -> Secrets and variables -> Actions), never in code.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Kya karna hai: make = nayi lambi video, resume = adhura kaam aage, refill = naye long topics"
+        type: choice
+        options: [make, resume, refill]
+        default: make
+      topic:
+        description: "Apna topic (khali = long list ka agla topic)"
+        type: string
+        default: ""
+      voice:
+        description: "Voice (khali = pehle wali). Jaise hi-IN-SwaraNeural-Female"
+        type: string
+        default: ""
+      rate:
+        description: "Voice speed (khali = normal). 0.5 se 2.0"
+        type: string
+        default: ""
+      music:
+        description: "Background music: none, random, ya gaane ka naam (jaise output005.mp3). Khali = random"
+        type: string
+        default: ""
+      music_volume:
+        description: "Music volume 0 se 1 (khali = 0.15, halka)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+# Same group as the Shorts workflow: both save their progress to the same branch, so they take turns.
+concurrency:
+  group: make-video
+  cancel-in-progress: false
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ffmpeg imagemagick fonts-noto-core
+          pip install uv
+          uv sync --frozen
+
+      - name: Settings from secrets
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
+          UPLOAD_POST_API_KEY: ${{ secrets.UPLOAD_POST_API_KEY }}
+          UPLOAD_POST_USER: ${{ secrets.UPLOAD_POST_USER }}
+          AUTO_VOICE: ${{ inputs.voice }}
+          AUTO_VOICE_RATE: ${{ inputs.rate }}
+          AUTO_MUSIC: ${{ inputs.music }}
+          AUTO_MUSIC_VOLUME: ${{ inputs.music_volume }}
+        run: |
+          cp config.example.toml config.toml
+          uv run python auto.py --setup-env
+
+      - name: Restore saved progress (topics, history, unfinished jobs)
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 cloud_state.py restore
+
+      - name: Apply the phone choice (topic)
+        continue-on-error: true
+        env:
+          PHONE_TOPIC: ${{ inputs.topic }}
+          PHONE_LONG: "1"
+        run: uv run python cloud_task.py prepare-make
+
+      - name: Make long video and upload
+        id: run
+        env:
+          ACTION: ${{ inputs.action }}
+        run: |
+          case "$ACTION" in
+            resume) uv run python auto.py --long --resume ;;
+            refill) uv run python auto.py --long --refill ;;
+            *) uv run python auto.py --long ;;
+          esac
+
+      - name: Short result summary
+        if: always()
+        run: |
+          echo "### Result (long video)" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f history_long.txt ]; then tail -n 3 history_long.txt | cut -c1-400 >> "$GITHUB_STEP_SUMMARY"; else echo "history_long file nahi bani (pehle hi ruk gaya). Run ka log dekho." >> "$GITHUB_STEP_SUMMARY"; fi
+
+      # The video is kept on the run page only when something went wrong, so it can still be uploaded by hand.
+      # (Artifacts of a public repository can be opened by anyone, so a normal run does not leave the video there.)
+      - name: Keep the video if the run did not finish
+        if: always() && steps.run.outcome != 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: long-video-and-logs
+          path: |
+            storage/tasks/*/upload.mp4
+            storage/tasks/*/thumbnail.jpg
+            storage/tasks/*/upload_pack.txt
+            error.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Publish history for the phone app (public-safe fields only)
+        if: always()
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 cloud_task.py history
+
+      - name: Save progress for the next run
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 cloud_state.py save

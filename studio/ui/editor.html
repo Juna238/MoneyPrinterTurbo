@@ -1,51 +1,137 @@
+<style>
+#page-editor .ed-bar{position:sticky;top:-26px;z-index:20;display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin:0 0 16px;padding:14px 0 12px;background:var(--bg);border-bottom:1px solid var(--line)}
+#page-editor .ed-pick{flex:1 1 240px;min-width:0;max-width:460px}.ed-pick label{font-size:12.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px}
+#page-editor .ed-run{display:flex;gap:12px;align-items:center;margin-left:auto;flex-wrap:wrap}
+#page-editor .ed-state{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line2);background:var(--card);border-radius:20px;padding:6px 13px;font-size:13px;font-weight:650;color:var(--mut);max-width:100%}
+#page-editor .ed-state i{width:9px;height:9px;border-radius:50%;background:var(--dim);flex:none}
+#page-editor .ed-state[data-s=busy]{color:var(--acc);border-color:rgba(var(--acc-rgb),.4)}#page-editor .ed-state[data-s=busy] i{background:var(--acc);animation:pulse 1.4s infinite}
+#page-editor .ed-state[data-s=ok]{color:var(--ok);border-color:rgba(var(--ok-rgb),.45)}#page-editor .ed-state[data-s=ok] i{background:var(--ok)}
+#page-editor .ed-state[data-s=bad]{color:var(--bad);border-color:rgba(var(--bad-rgb),.45)}#page-editor .ed-state[data-s=bad] i{background:var(--bad)}
+#page-editor .ed-render{padding:12px 22px;font-size:15px;border-radius:13px}
+#page-editor .ed-prog{width:150px;height:8px;background:var(--line);border-radius:8px;overflow:hidden}#page-editor .ed-prog div{height:100%;width:0;background:var(--grad);transition:width .4s}
+#page-editor .ed-grid{display:grid;grid-template-columns:minmax(280px,350px) minmax(0,1fr);gap:16px;align-items:start}
+#page-editor .ed-grid.land{grid-template-columns:minmax(360px,1.05fr) minmax(0,1fr)}
+#page-editor .ed-prev{position:sticky;top:84px;padding:14px}
+#page-editor #edStage{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:9/16;cursor:pointer;max-height:calc(100vh - 230px);margin:0 auto}
+#page-editor .ed-grid:not(.land) #edStage{max-width:100%}
+#page-editor #edVid{width:100%;height:100%;object-fit:contain;display:block}
+#page-editor #edStage:fullscreen{aspect-ratio:auto;max-height:none;border-radius:0}
+#page-editor #edCap,#page-editor #edTit{position:absolute;left:4%;right:4%;text-align:center;font-weight:700;text-shadow:0 0 4px #000,0 0 4px #000,0 0 4px #000;pointer-events:none;color:#fff}
+#page-editor #edTit{color:#ffe500;font-weight:800}
+#page-editor .ed-big{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(0deg,rgba(0,0,0,.35),transparent 55%);border:0;cursor:pointer;padding:0;transition:opacity .2s}
+#page-editor .ed-big span{width:60px;height:60px;border-radius:50%;background:rgba(255,255,255,.22);backdrop-filter:blur(6px);display:grid;place-items:center;border:1px solid rgba(255,255,255,.5)}
+#page-editor .ed-big svg{width:26px;height:26px;fill:#fff;stroke:#fff;stroke-width:1.5;stroke-linejoin:round}#page-editor .ed-big.hide{opacity:0;pointer-events:none}
+#page-editor .ed-ctl{display:flex;align-items:center;gap:8px;margin-top:12px}
+#page-editor .ed-ctl .seek{flex:1;min-width:0;margin:0}#page-editor .ed-ctl .tm{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+#page-editor .ed-tlh{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:6px}
+#page-editor .ed-ruler{position:relative;height:20px;margin-top:6px;font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums}
+#page-editor .ed-ruler span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}#page-editor .ed-ruler span:first-child{transform:none}#page-editor .ed-ruler span:after{content:"";position:absolute;left:50%;top:15px;height:5px;width:1px;background:var(--line2)}
+#page-editor .ed-ruler span:first-child:after{left:0}
+#page-editor #edTl{position:relative;height:74px;border-radius:12px;overflow:hidden;background:#0b0d19 center/100% 100% no-repeat;cursor:pointer;border:1px solid var(--line2);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+#page-editor #edTl:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+#page-editor .sg{position:absolute;top:0;bottom:0;box-sizing:border-box;border:2px solid rgba(var(--acc-rgb),.7);background:rgba(var(--acc-rgb),.16);transition:background .15s,border-color .15s}
+#page-editor .sg.sel{border-color:#fff;background:rgba(var(--vio-rgb),.38);box-shadow:inset 0 0 0 2px var(--vio)}
+#page-editor .sg b{position:absolute;left:4px;top:3px;font-size:11px;min-width:18px;height:18px;border-radius:9px;background:var(--acc);color:#fff;display:grid;place-items:center;padding:0 5px}
+#page-editor .sg.sel b{background:var(--vio)}
+#page-editor .cut{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,rgba(0,0,0,.62) 0 6px,rgba(0,0,0,.45) 6px 12px);pointer-events:none}
+#page-editor #edHead{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.4),0 0 8px rgba(255,255,255,.6);pointer-events:none}
+#page-editor .ed-tlf{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+#page-editor .ed-seg{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:8px 10px;align-items:center;padding:9px 10px;border:1px solid var(--line);border-radius:12px;margin-top:8px;background:var(--card);cursor:pointer;transition:border-color .15s,background .15s}
+#page-editor .ed-seg.on{border-color:var(--vio);background:rgba(var(--vio-rgb),.07);box-shadow:0 0 0 3px rgba(var(--vio-rgb),.10)}
+#page-editor .ed-seg .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--chip);color:var(--acc);font-weight:800;font-size:12.5px}#page-editor .ed-seg.on .n{background:var(--vio);color:#fff}
+#page-editor .ed-seg .rg{display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0}#page-editor .ed-seg .rg .in{width:84px;padding:7px 9px}
+#page-editor .ed-seg .len{font-size:12.5px;color:var(--mut);font-variant-numeric:tabular-nums}
+#page-editor .ed-seg .acts{display:flex;gap:6px}
+#page-editor .ed-sliders{display:grid;grid-template-columns:1fr 1fr;gap:6px 26px}
+#page-editor .ed-sliders .it{min-width:0}
+#page-editor .ed-ttl{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}.ed-ttl h2{margin:0}
+#page-editor .ed-two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+#page-editor .ed-two>.card{margin:0}
+#page-editor .ed-right>.card,#page-editor .ed-right>.ed-two{margin-bottom:16px}
+#page-editor .ed-list .check small{font-size:12px}
+@media(max-width:1100px){#page-editor .ed-two{grid-template-columns:1fr}}
+@media(max-width:900px){
+  #page-editor .ed-grid,#page-editor .ed-grid.land{grid-template-columns:1fr}
+  #page-editor .ed-prev{position:static}
+  #page-editor #edStage{max-height:62vh;max-width:min(100%,340px)}#page-editor .ed-grid.land #edStage{max-width:100%}
+  #page-editor .ed-bar{top:-16px;padding:12px 0 8px;gap:8px}#page-editor .ed-pick label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#page-editor .ed-run{margin-left:0;width:100%;justify-content:space-between}
+  #page-editor .ed-render{padding:13px 20px;flex:1;justify-content:center;min-height:46px}
+  #page-editor .ed-pick{max-width:none}
+  #page-editor #edTl{height:84px}
+}
+@media(max-width:900px){
+  #page-editor .ed-ctl{flex-wrap:wrap}#page-editor .ed-ctl .seek{order:-1;flex:1 0 100%;margin:8px 0}
+  #page-editor .ed-ctl .ibtn,#page-editor .ed-seg .acts .ibtn{width:44px;height:44px}
+  #page-editor #edDur{margin-right:auto}#page-editor #edDur:before{content:"/ "}
+}
+@media(max-width:560px){#page-editor .ed-sliders{grid-template-columns:1fr}#page-editor .ed-seg{grid-template-columns:auto minmax(0,1fr)}#page-editor .ed-seg .acts{grid-column:1/-1;justify-content:flex-end}#page-editor .ed-prog{width:100%}}
+</style>
 <section class="page" id="page-editor">
-  <div class="card">
-    <div class="row"><div class="grow"><label class="f" for="edSel">Kaunsi video edit karni hai</label><select class="in" id="edSel"></select></div></div>
-    <div class="hint" id="edMsg" hidden></div>
+  <div class="ed-bar">
+    <div class="ed-pick"><label class="f" for="edSel">Kaunsi video edit karni hai</label><select class="in" id="edSel"></select></div>
+    <div class="ed-run">
+      <span class="ed-state" id="edState" data-s="idle" role="status" aria-live="polite"><i></i><span id="edStateTx">Video chuno</span></span>
+      <div class="ed-prog" id="edProg" hidden><div id="edBar"></div></div>
+      <button class="btn pri ed-render" id="edRender" disabled><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>Render Video</button>
+    </div>
   </div>
+  <div class="hint" id="edMsg" hidden></div>
+  <div class="muted" id="edNote" style="margin:-6px 0 12px;min-height:0"></div>
   <div id="edBody" hidden>
-    <div class="grid" style="grid-template-columns:minmax(260px,340px) 1fr;align-items:start">
-      <div class="card" style="position:sticky;top:0">
-        <div id="edStage" style="position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:9/16">
-          <video id="edVid" playsinline controls style="width:100%;height:100%;object-fit:contain"></video>
-          <div id="edCap" style="position:absolute;left:4%;right:4%;text-align:center;color:#fff;font-weight:700;text-shadow:0 0 4px #000,0 0 4px #000,0 0 4px #000;pointer-events:none"></div>
-          <div id="edTit" style="position:absolute;left:4%;right:4%;text-align:center;color:#ffe500;font-weight:800;text-shadow:0 0 4px #000,0 0 4px #000;pointer-events:none"></div>
+    <div class="ed-grid" id="edGrid">
+      <div class="card ed-prev">
+        <div id="edStage">
+          <video id="edVid" playsinline preload="metadata"></video>
+          <div id="edCap"></div><div id="edTit"></div>
+          <button class="ed-big" id="edBig" aria-label="Video chalao"><span><svg viewBox="0 0 24 24"><path d="M8 5l12 7-12 7z"/></svg></span></button>
         </div>
         <audio id="edMus" loop></audio>
-        <p class="muted" style="font-size:12px;margin:8px 0 0">Preview andaza hai (rang aur caption ki jagah). Asli nateeja render ke baad dekho.</p>
+        <div class="ed-ctl">
+          <button class="ibtn" id="edPlay" aria-label="Play / Pause"><svg viewBox="0 0 24 24" id="edPlayIc"><path d="M8 5l12 7-12 7z"/></svg></button>
+          <span class="tm" id="edCur">0:00</span>
+          <input type="range" class="rng seek" id="edSeek" min="0" max="1000" step="1" value="0" aria-label="Video position">
+          <span class="tm" id="edDur">0:00</span>
+          <button class="ibtn" id="edMute" aria-label="Awaaz band / chalu" aria-pressed="false"><svg viewBox="0 0 24 24" id="edMuteIc"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/></svg></button>
+          <button class="ibtn" id="edFs" aria-label="Fullscreen" hidden><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
+        <p class="muted" style="font-size:12px;margin:10px 0 0">Preview andaza hai (rang aur caption ki jagah). Asli nateeja render ke baad dekho.</p>
       </div>
-      <div>
-        <div class="card"><h2>Timeline: kato, hatao, order badlo</h2>
-          <p class="sub">Strip par click karke wahan jao. "Yahan se kato" dabao to hissa do tukdon mein bat jata hai; jo tukda nahi chahiye use hata do.</p>
-          <div id="edTl" style="position:relative;height:64px;border-radius:10px;overflow:hidden;background:#0b0d19 center/100% 100% no-repeat;cursor:pointer;border:1px solid var(--line2)"><div id="edSegs"></div><div id="edHead" style="position:absolute;top:0;bottom:0;width:2px;background:var(--acc);pointer-events:none"></div></div>
-          <div class="row" style="margin-top:8px"><span class="muted" id="edTime">0.0 / 0.0 sec</span><button class="btn sm" id="edSplit">Yahan se kato</button><span class="muted" id="edTotal"></span></div>
-          <div id="edSegList" style="margin-top:8px"></div></div>
-        <div class="card"><h2>Rang aur awaaz</h2>
-          <div class="grid g3">
-            <div><label class="f">Brightness <span id="vb"></span></label><input type="range" id="edB" min="-0.3" max="0.3" step="0.02" value="0" style="width:100%"></div>
-            <div><label class="f">Contrast <span id="vc"></span></label><input type="range" id="edC" min="0.7" max="1.5" step="0.02" value="1" style="width:100%"></div>
-            <div><label class="f">Saturation <span id="vs"></span></label><input type="range" id="edS" min="0" max="2" step="0.05" value="1" style="width:100%"></div>
-            <div><label class="f">Voice volume <span id="vv"></span></label><input type="range" id="edV" min="0" max="2" step="0.05" value="1" style="width:100%"></div>
-            <div><label class="f">Fade in/out (sec) <span id="vf"></span></label><input type="range" id="edF" min="0" max="2" step="0.1" value="0" style="width:100%"></div>
+      <div class="ed-right">
+        <div class="card"><div class="ed-tlh"><div><h2>Timeline</h2><p class="sub" style="margin:0">Strip par tap karke wahan jao. Segment chuno, tukde badlo, kato ya hatao.</p></div>
+            <div class="btns"><button class="btn sm" id="edSplit"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Yahan se kato (hissa jodo)</button></div></div>
+          <div id="edTl" tabindex="0" role="slider" aria-label="Video timeline" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><div id="edCuts"></div><div id="edSegs"></div><div id="edHead"></div></div>
+          <div class="ed-ruler" id="edRuler" aria-hidden="true"></div>
+          <div class="ed-tlf"><span class="muted" id="edTime">0.0 / 0.0 sec</span><span class="muted" id="edTotal"></span>
+            <span class="muted" id="edSelInfo" style="margin-left:auto"></span><button class="btn sm" id="edClearSel" hidden>Selection hatao</button></div>
+          <div id="edSegList"></div></div>
+        <div class="card"><div class="ed-ttl"><h2>Rang aur awaaz</h2><button class="btn sm" id="edReset" type="button">Reset</button></div>
+          <div class="ed-sliders">
+            <div class="it"><label class="fld" for="edB">Brightness <output id="vb"></output></label><input class="rng" type="range" id="edB" min="-0.3" max="0.3" step="0.02" value="0"></div>
+            <div class="it"><label class="fld" for="edC">Contrast <output id="vc"></output></label><input class="rng" type="range" id="edC" min="0.7" max="1.5" step="0.02" value="1"></div>
+            <div class="it"><label class="fld" for="edS">Saturation <output id="vs"></output></label><input class="rng" type="range" id="edS" min="0" max="2" step="0.05" value="1"></div>
+            <div class="it"><label class="fld" for="edV">Voice volume <output id="vv"></output></label><input class="rng" type="range" id="edV" min="0" max="2" step="0.05" value="1"></div>
+            <div class="it"><label class="fld" for="edF">Fade in/out (sec) <output id="vf"></output></label><input class="rng" type="range" id="edF" min="0" max="2" step="0.1" value="0"></div>
           </div></div>
-        <div class="card"><h2>Background music</h2>
-          <div class="row"><select class="in" id="edSong" style="max-width:260px"></select><div class="grow"><label class="f">Music volume <span id="vm"></span></label><input type="range" id="edMV" min="0" max="1" step="0.02" value="0.2" style="width:100%"></div></div></div>
-        <div class="card"><h2>Captions</h2><p class="sub" id="edCapNote">Captions video par chhapte hain; yahan size aur jagah badal sakte ho.</p>
-          <div class="row"><label class="toggle"><input type="checkbox" id="edCapOn" checked> Captions dikhao</label>
-            <div class="grow"><label class="f">Size <span id="vz"></span></label><input type="range" id="edCS" min="50" max="130" step="1" value="87" style="width:100%"></div>
-            <div class="seg" id="edCP"><button data-p="top">Upar</button><button data-p="middle">Beech</button><button data-p="bottom" class="on">Neeche</button></div></div></div>
+        <div class="ed-two">
+          <div class="card"><h2>Captions</h2><p class="sub" id="edCapNote">Captions video par chhapte hain; yahan size aur jagah badal sakte ho.</p>
+            <label class="switch" style="margin-bottom:8px"><input type="checkbox" id="edCapOn" checked> Captions dikhao</label>
+            <label class="fld" for="edCS">Size <output id="vz"></output></label><input class="rng" type="range" id="edCS" min="50" max="130" step="1" value="87">
+            <div class="seg" id="edCP" role="group" aria-label="Caption ki jagah"><button data-p="top">Upar</button><button data-p="middle">Beech</button><button data-p="bottom" class="on">Neeche</button></div></div>
+          <div class="card"><h2>Background music</h2><p class="sub">Is video par music lagao ya hatao.</p>
+            <label class="f" for="edSong">Song</label><select class="in" id="edSong"></select>
+            <label class="fld" for="edMV" style="margin-top:12px">Music volume <output id="vm"></output></label><input class="rng" type="range" id="edMV" min="0" max="1" step="0.02" value="0.2"></div>
+        </div>
         <div class="card"><h2>Title text (animation ke saath)</h2>
-          <div class="row"><input class="in grow" id="edTT" maxlength="80" placeholder="Jaise: Ye jaanna zaroori hai!"><button class="btn sm" id="edTNow">Start = abhi ka time</button></div>
-          <div class="row" style="margin-top:8px"><div><label class="f">Start (sec)</label><input class="in" id="edTS" type="number" min="0" step="0.1" value="0" style="width:100px"></div>
-            <div><label class="f">Kitni der (sec)</label><input class="in" id="edTD" type="number" min="1" max="15" step="0.5" value="3" style="width:100px"></div>
-            <div><label class="f">Animation</label><select class="in" id="edTA"><option value="fade">Fade</option><option value="slide">Slide up</option><option value="pop">Pop</option></select></div>
-            <div><label class="f">Jagah</label><select class="in" id="edTP"><option value="top">Upar</option><option value="middle">Beech</option><option value="bottom">Neeche</option></select></div></div></div>
-        <div class="savebar"><button class="btn pri" id="edRender">Render karo (nayi file banegi)</button><div id="edProg" style="flex:1;max-width:260px;height:10px;background:#0b0d19;border-radius:6px;overflow:hidden" hidden><div id="edBar" style="height:100%;width:0;background:var(--grad)"></div></div><span class="muted" id="edNote"></span></div>
-        <div class="card"><h2>Bani hui edits</h2><div id="edList"></div></div>
+          <div class="row"><input class="in grow" id="edTT" maxlength="80" placeholder="Jaise: Ye jaanna zaroori hai!" aria-label="Title text"><button class="btn sm" id="edTNow">Start = abhi ka time</button></div>
+          <div class="row" style="margin-top:10px"><div><label class="f" for="edTS">Start (sec)</label><input class="in" id="edTS" type="number" min="0" step="0.1" value="0" style="width:100px"></div>
+            <div><label class="f" for="edTD">Kitni der (sec)</label><input class="in" id="edTD" type="number" min="1" max="15" step="0.5" value="3" style="width:100px"></div>
+            <div><label class="f" for="edTA">Animation</label><select class="in" id="edTA"><option value="fade">Fade</option><option value="slide">Slide up</option><option value="pop">Pop</option></select></div>
+            <div><label class="f" for="edTP">Jagah</label><select class="in" id="edTP"><option value="top">Upar</option><option value="middle">Beech</option><option value="bottom">Neeche</option></select></div></div></div>
+        <div class="card ed-list"><h2>Bani hui edits</h2><div id="edList"></div></div>
       </div>
     </div>
   </div>
   <div class="card"><h2>Agli sabhi videos ke liye: clips ke beech transition</h2>
     <p class="sub">Ye video banate waqt clips ke jod par lagta hai (bani hui video par nahi). Naye videos par kaam karta hai.</p>
-    <div class="row"><select class="in" id="edTr" style="max-width:240px"></select><button class="btn sm" id="edTrSave">Save karo</button></div></div>
+    <div class="row"><select class="in" id="edTr" style="max-width:240px" aria-label="Transition"></select><button class="btn sm" id="edTrSave">Save karo</button></div></div>
 </section>

@@ -16,7 +16,7 @@
       return `<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(j.topic)}</b><span class="badge ${l[1]}">${esc(l[0])}</span></div>
         <div class="muted" style="font-size:12.5px;margin:4px 0">${esc(j.created)} · ${j.source==="revoice"?"voice badli":"auto"} · voice: ${esc(j.voice||"-")} · koshish: ${j.attempts+1}</div>
         <div class="row" style="gap:6px;margin:6px 0">${steps}</div>
-        ${j.error?`<div class="why" style="color:#ffb7c1;font-size:12.5px;word-break:break-word">${esc(j.error)}</div>`:""}
+        ${j.error?`<div class="why" style="color:var(--bad-ink);font-size:12.5px;word-break:break-word">${esc(j.error)}</div>`:""}
         <details><summary>Kya kya hua</summary><div class="body">${j.events.map(e=>`<div style="font-size:12.5px"><span class="muted">${esc(e.time)}</span> ${esc(e.message)}</div>`).join("")}</div></details>
         ${btn?`<div class="btns" style="margin-top:8px">${btn}</div>`:""}</div>`; }).join(""):'<div class="card empty"><b>Abhi koi job nahi</b>Pehli video banne par yahan dikhega.</div>'; }
   $("#jbRefresh").onclick=load;

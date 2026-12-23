@@ -15,7 +15,10 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BRANCH = "bot-data"
-FILES = ["topics.txt", "history.txt", "uploads.jsonl", "tool_events.jsonl", os.path.join("state", "studio.db")]
+FILES = ["topics.txt", "history.txt", "topics_long.txt", "history_long.txt", "uploads.jsonl", "tool_events.jsonl",
+         os.path.join("state", "studio.db")]
+# (topic list, history) of Shorts and of long videos: each list is merged on its own
+TOPIC_SETS = [("topics.txt", "history.txt"), ("topics_long.txt", "history_long.txt")]
 MAX_MB = 60
 
 
@@ -82,7 +85,7 @@ def restore():
             print("Pichli state nahi mili (pehla run ho sakta hai): sab kuch repo ke hisaab se chalega.")
             return 0
         git(["checkout", "-q", "FETCH_HEAD"], tmp)
-        repo_topics = read_lines(os.path.join(ROOT, "topics.txt"))
+        repo_topics = {name: read_lines(os.path.join(ROOT, name)) for name, _ in TOPIC_SETS}
         for root, _, names in os.walk(tmp):
             if os.sep + ".git" in root + os.sep:
                 continue
@@ -93,12 +96,15 @@ def restore():
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 shutil.copy2(src, dst)
         # topics: the saved (shortened) list wins; topics you added to the repo file are kept unless already used
-        saved = read_lines(os.path.join(ROOT, "topics.txt"))
-        used = consumed_topics(os.path.join(ROOT, "history.txt"))
-        extra = [t for t in repo_topics if t not in saved and t not in used]
-        with open(os.path.join(ROOT, "topics.txt"), "w", encoding="utf-8") as f:
-            f.write("\n".join(saved + extra) + "\n")
-        print(f"State wapas mili. Topics: {len(saved) + len(extra)} ({len(extra)} repo se naye).")
+        for name, history in TOPIC_SETS:
+            saved = read_lines(os.path.join(ROOT, name))
+            used = consumed_topics(os.path.join(ROOT, history))
+            extra = [t for t in repo_topics[name] if t not in saved and t not in used]
+            if not (saved or extra) and not repo_topics[name]:
+                continue  # nothing saved and nothing in the repo: leave the file alone
+            with open(os.path.join(ROOT, name), "w", encoding="utf-8") as f:
+                f.write("\n".join(saved + extra) + "\n")
+            print(f"State wapas mili. {name}: {len(saved) + len(extra)} topics ({len(extra)} repo se naye).")
         return 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

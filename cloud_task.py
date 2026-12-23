@@ -223,19 +223,23 @@ def build_history():
             continue
         links_by_topic[rec.get("topic", "")] = rec.get("links", {})
     rows = []
-    for line in read_lines(os.path.join(ROOT, "history.txt"))[-40:]:
-        parts = line.split("\t")
-        if len(parts) < 3:
-            continue
-        status, topic = parts[1], parts[-1]
-        ok = status.startswith("UPLOADED")
-        error = redact(status.split(":", 1)[1])[:160] if (":" in status and not ok) else ""
-        rows.append({"time": parts[0], "status": status.split(":", 1)[0], "topic": topic[:120], "error": error,
-                     "links": links_by_topic.get(topic, {}) if ok else {}})
-    rows.reverse()
+    for kind, name in (("short", "history.txt"), ("long", "history_long.txt")):
+        for line in read_lines(os.path.join(ROOT, name))[-40:]:
+            parts = line.split("\t")
+            if len(parts) < 3:
+                continue
+            status, topic = parts[1], parts[-1]
+            ok = status.startswith("UPLOADED")
+            error = redact(status.split(":", 1)[1])[:160] if (":" in status and not ok) else ""
+            rows.append({"time": parts[0], "status": status.split(":", 1)[0], "topic": topic[:120], "error": error,
+                         "links": links_by_topic.get(topic, {}) if ok else {}, "kind": kind})
+    rows.sort(key=lambda r: r["time"], reverse=True)
     topics = read_lines(os.path.join(ROOT, "topics.txt"))
-    return {"fetched": now(), "rows": rows}, {"fetched": now(), "count": len(topics),
-                                              "next": [t[:120] for t in topics[:25]]}
+    long_topics = read_lines(os.path.join(ROOT, "topics_long.txt"))
+    return {"fetched": now(), "rows": rows[:60]}, {"fetched": now(), "count": len(topics),
+                                                   "next": [t[:120] for t in topics[:25]],
+                                                   "long_count": len(long_topics),
+                                                   "long_next": [t[:120] for t in long_topics[:25]]}
 
 
 def task_history(req=""):
@@ -248,15 +252,16 @@ def task_history(req=""):
 
 def prepare_make():
     topic = re.sub(r"\s+", " ", os.environ.get("PHONE_TOPIC", "")).strip()[:120]
+    long_video = os.environ.get("PHONE_LONG") == "1"  # long videos have their own topic list
     if topic:
-        file = os.path.join(ROOT, "topics.txt")
+        file = os.path.join(ROOT, "topics_long.txt" if long_video else "topics.txt")
         lines = [t for t in read_lines(file) if t.strip() != topic]
         with open(file, "w", encoding="utf-8") as f:
             f.write("\n".join([topic] + lines) + "\n")
         print(f"Topic sabse upar rakha gaya: {topic}")
     ids = [re.sub(r"\D", "", x) for x in os.environ.get("PHONE_CLIPS", "").split(",")]
     ids = [i for i in ids if i][:12]
-    if not ids:
+    if not ids or long_video:  # picked clips are portrait Shorts clips; long videos choose their own
         return 0
     from studio import clips
     clips.keys = pixabay_keys

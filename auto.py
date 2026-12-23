@@ -38,6 +38,58 @@ SCRIPT_RULES = (
 )
 
 
+SCRIPT_RULES_LONG = (
+    "Write a long YouTube narration in Hindi using Devanagari script. Keep common technology and "
+    "everyday English words (AI, smartphone, app, video, internet, data, business) in English with "
+    "Latin letters, so the voice says them in English. Total length: 900 to 1100 words (about 7 minutes "
+    "when spoken), spread over all the paragraphs. The first paragraph is a strong hook of 2 to 3 "
+    "sentences that says what the viewer will learn. Every middle paragraph explains one clear point "
+    "with a simple everyday example. The last paragraph is a short summary and asks viewers to like "
+    "and subscribe to TechSamjho. Use friendly spoken transitions between paragraphs. "
+    "No emojis, no headings, no numbering, no invented statistics, names, dates or news."
+)
+SCRIPT_RULES_LONG_EN = (
+    "Write a long YouTube narration in simple, clear English for an Indian audience. Total length: 900 to "
+    "1100 words (about 7 minutes when spoken), spread over all the paragraphs. The first paragraph is a "
+    "strong hook of 2 to 3 sentences that says what the viewer will learn. Every middle paragraph explains "
+    "one clear point with a simple everyday example. The last paragraph is a short summary and asks viewers "
+    "to like and subscribe to TechSamjho. Use friendly spoken transitions between paragraphs. "
+    "No emojis, no headings, no numbering, no invented statistics, names, dates or news."
+)
+
+# Shorts (9:16, ~40 s, YouTube + Instagram) and long videos (16:9, ~7 min, YouTube only) share one engine.
+# A profile only changes the values below; everything else is the same tested code.
+PROFILES = {
+    "short": {"name": "short", "aspect": "9:16", "size": (1080, 1920), "topics": "topics.txt",
+              "history": "history.txt", "platforms": ["youtube", "instagram"], "platform_key": "auto_platforms",
+              "job_source": "auto", "paragraphs": None, "clip_seconds": None,
+              "caption_style": "13,20,60", "encode": ["-crf", "20", "-preset", "medium"], "thumb": (1080, 1920)},
+    "long": {"name": "long", "aspect": "16:9", "size": (1920, 1080), "topics": "topics_long.txt",
+             "history": "history_long.txt", "platforms": ["youtube"], "platform_key": "auto_long_platforms",
+             "job_source": "long", "paragraphs": 7, "clip_seconds": 8,
+             "caption_style": "14,70,22",
+             # smaller file for a 7 minute upload, and a faster encode on the free cloud machine
+             "encode": ["-crf", "23", "-preset", "veryfast", "-maxrate", "8M", "-bufsize", "16M"],
+             "thumb": (1280, 720)},
+}
+PROFILE = dict(PROFILES["short"])
+
+
+def is_long():
+    return PROFILE["name"] == "long"
+
+
+def apply_profile(name):
+    """Switch every later step (topics file, history file, size, script length, upload) to long videos."""
+    global TOPICS, HISTORY, PROFILE
+    PROFILE = dict(PROFILES[name])
+    TOPICS = os.path.join(ROOT, PROFILE["topics"])
+    HISTORY = os.path.join(ROOT, PROFILE["history"])
+    if name == "long":
+        # A 1000 word Hindi script plus the model's hidden reasoning needs far more than the 8192 default.
+        os.environ["MPT_MAX_OUTPUT_TOKENS"] = "32000"
+
+
 def voice_choice():
     """Voice, speed and volume picked in Voice Studio (saved in config.toml)."""
     from app.config import config
@@ -115,7 +167,10 @@ def current_voice():
 
 
 def script_rules():
-    return SCRIPT_RULES_EN if current_voice().startswith("en-") else SCRIPT_RULES
+    english = current_voice().startswith("en-")
+    if is_long():
+        return SCRIPT_RULES_LONG_EN if english else SCRIPT_RULES_LONG
+    return SCRIPT_RULES_EN if english else SCRIPT_RULES
 
 
 def read_lines(path):
@@ -264,7 +319,19 @@ def clip_picks():
     return (files if data.get("enabled", True) else []), data
 
 
+def summary_of(script, limit=700):
+    """The start of the narration, cut at a sentence end, for the YouTube description."""
+    text = " ".join(str(script).split())
+    if len(text) <= limit:
+        return text
+    cut = max(text.rfind(mark, 0, limit) for mark in ("।", ". ", "? ", "! "))
+    return (text[:cut + 1] if cut > limit // 2 else text[:limit].rsplit(" ", 1)[0] + "...").strip()
+
+
 def texts(topic, script):
+    if is_long():
+        return (topic[:100], topic,
+                f"{topic}\n\n{summary_of(script)}\n\n#TechSamjho #Hindi #Tech")
     title = f"{topic[:90]} #Shorts"
     # Upload-Post uses the main title as the Instagram caption.
     caption = f"{topic}\n\n#Reels #Hindi #AI #TechTips #TechSamjho"
@@ -324,8 +391,11 @@ def refill_topics(count=30):
     from app.services.llm import _generate_response
 
     used = used_topics()
+    kind = ("long YouTube videos of about 7 minutes (a full explanation, a step by step guide, a "
+            "comparison of free tools, or common mistakes and how to avoid them)" if is_long()
+            else "YouTube Shorts")
     prompt = (
-        f"Give {count} new YouTube Shorts topics in Hindi (Devanagari), keeping common "
+        f"Give {count} new {kind} topics in Hindi (Devanagari), keeping common "
         "tech words in English. Subjects: technology, AI, smartphone tips, online safety, "
         "study and daily-life knowledge. Evergreen only: no news, people, politics, "
         "medical or money advice. One topic per line, nothing else.\n"
@@ -595,14 +665,15 @@ def burn_captions(folder, video_name, srt_name, out_name, captions=True):
     import imageio_ffmpeg
 
     ffmpeg = os.environ.get("IMAGEIO_FFMPEG_EXE") or imageio_ffmpeg.get_ffmpeg_exe()
-    base_filter = ("scale=1080:1920:force_original_aspect_ratio=decrease,"
-                   "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1")
+    width, height = PROFILE["size"]
+    base_filter = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                   f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1")
+    encode = ["-c:v", "libx264"] + PROFILE["encode"] + ["-pix_fmt", "yuv420p"]
     if not captions:  # backup path: same size, loudness and AAC audio, but no captions
         subprocess.run(
             [ffmpeg, "-y", "-loglevel", "error", "-i", video_name, "-vf", base_filter,
-             "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
-             "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p",
-             "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", out_name],
+             "-af", "loudnorm=I=-16:TP=-1.5:LRA=11"] + encode +
+            ["-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", out_name],
             cwd=folder, check=True)
         return
     fonts = os.path.join(folder, "fonts")
@@ -616,18 +687,16 @@ def burn_captions(folder, video_name, srt_name, out_name, captions=True):
     path = os.path.join(folder, "captions.ass")
     with open(path, encoding="utf-8") as f:
         lines = f.read().splitlines()
-    style = ("Style: Default,Noto Sans Devanagari,13,&Hffffff,&Hffffff,&H0,&H0,"
-             "-1,0,0,0,100,100,0,0,1,1,0,2,20,20,60,1")
+    size, side, bottom = PROFILE["caption_style"].split(",")
+    style = (f"Style: Default,Noto Sans Devanagari,{size},&Hffffff,&Hffffff,&H0,&H0,"
+             f"-1,0,0,0,100,100,0,0,1,1,0,2,{side},{side},{bottom},1")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(style if line.startswith("Style:") else line for line in lines) + "\n")
     subprocess.run(
         [ffmpeg, "-y", "-loglevel", "error", "-i", video_name,
-         "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,"
-                "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,"
-                "ass=captions.ass:fontsdir=fonts:shaping=complex",
-         "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
-         "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p",
-         "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", out_name],
+         "-vf", base_filter + ",ass=captions.ass:fontsdir=fonts:shaping=complex",
+         "-af", "loudnorm=I=-16:TP=-1.5:LRA=11"] + encode +
+        ["-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", out_name],
         cwd=folder, check=True,
     )
 
@@ -646,13 +715,17 @@ def make_thumbnail(folder, video_name, topic):
         if len(headline) > 60:
             headline = headline[:60].rsplit(" ", 1)[0] + "..."
         headline = headline.replace("\\", "").replace("{", "(").replace("}", ")")
+        tw, th = PROFILE["thumb"]
+        wide = tw > th  # long videos: 1280x720 cover with a smaller headline
+        head, brand, margin, brand_v = (92, 44, 80, 40) if wide else (118, 58, 90, 150)
+        band_y, band_h = ("0.18", "0.64") if wide else ("0.30", "0.40")
         ass = (
-            "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n"
+            f"[Script Info]\nScriptType: v4.00+\nPlayResX: {tw}\nPlayResY: {th}\nWrapStyle: 0\n"
             "ScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, "
             "SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, "
             "Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-            "Style: Head,Noto Sans Devanagari,118,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,9,2,5,90,90,0,1\n"
-            "Style: Brand,Noto Sans Devanagari,58,&H00EED322,&H00EED322,&H00000000,&H00000000,-1,0,0,0,100,100,2,0,1,4,0,2,60,60,150,1\n\n"
+            f"Style: Head,Noto Sans Devanagari,{head},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,9,2,5,{margin},{margin},0,1\n"
+            f"Style: Brand,Noto Sans Devanagari,{brand},&H00EED322,&H00EED322,&H00000000,&H00000000,-1,0,0,0,100,100,2,0,1,4,0,2,60,60,{brand_v},1\n\n"
             "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
             f"Dialogue: 0,0:00:00.00,0:00:05.00,Head,,0,0,0,,{headline}\n"
             "Dialogue: 0,0:00:00.00,0:00:05.00,Brand,,0,0,0,,TECHSAMJHO\n")
@@ -661,9 +734,9 @@ def make_thumbnail(folder, video_name, topic):
         for start in ("1.5", "0"):
             done = subprocess.run(
                 [ffmpeg, "-y", "-loglevel", "error", "-ss", start, "-i", video_name, "-frames:v", "1",
-                 "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+                 "-vf", f"scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},"
                         "eq=brightness=-0.22:saturation=1.25,"
-                        "drawbox=x=0:y=ih*0.30:w=iw:h=ih*0.40:color=black@0.5:t=fill,"
+                        f"drawbox=x=0:y=ih*{band_y}:w=iw:h=ih*{band_h}:color=black@0.5:t=fill,"
                         "ass=thumb.ass:fontsdir=fonts:shaping=complex",
                  "-q:v", "3", "thumbnail.jpg"], cwd=folder, capture_output=True)
             if done.returncode == 0 and os.path.isfile(os.path.join(folder, "thumbnail.jpg")):
@@ -707,6 +780,8 @@ def make_video(topic, job=None, script=None):
         else:
             args = ["--video-subject", topic, "--video-script-prompt", script_rules(),
                     "--subtitle-enabled", "--stop-at", "subtitle"]
+            if PROFILE["paragraphs"]:
+                args += ["--paragraph-number", str(PROFILE["paragraphs"])]
         run_cli(draft, args)
         script_text = valid_draft(draft)
         if not script_text:
@@ -717,7 +792,8 @@ def make_video(topic, job=None, script=None):
     # Step 2: same script and voice, video without the app's captions.
     final = "" if fresh else (rec.get("final_id") or "")
     videos = glob.glob(task_path(final, "final-*.mp4")) if final else []
-    picks, pick_data = clip_picks()
+    # Clip Finder picks are made for Shorts (portrait), so long videos always choose their own clips.
+    picks, pick_data = ([], {}) if is_long() else clip_picks()
     print("##STEP video", flush=True)
     if videos:
         print("Pichli video clips mil gayi, wahi use ho rahi hain.", flush=True)
@@ -725,8 +801,10 @@ def make_video(topic, job=None, script=None):
     else:
         final = str(uuid.uuid4())
         jobs_update(job, final_id=final, stage="video")
-        args = ["--video-subject", topic, "--video-script", script_text, "--video-aspect", "9:16",
+        args = ["--video-subject", topic, "--video-script", script_text, "--video-aspect", PROFILE["aspect"],
                 "--no-subtitle-enabled"] + music_args()
+        if PROFILE["clip_seconds"]:
+            args += ["--video-clip-duration", str(PROFILE["clip_seconds"])]
         if picks:
             print(f"Clip Finder ki {len(picks)} chuni hui clips use ho rahi hain.", flush=True)
             args += ["--video-source", "local", "--video-materials", ",".join(picks),
@@ -769,7 +847,8 @@ def make_video(topic, job=None, script=None):
             jobs_event(job, "captions", "switched", "Captions nahi lage, bina captions ki video")
         else:
             tool_event("captions:ffmpeg-ass", "ok", "captions lage")
-    make_thumbnail(folder, "upload.mp4", topic)
+    # Long videos take the cover frame from the clip without captions, so no caption text shows in it.
+    make_thumbnail(folder, os.path.basename(videos[0]) if is_long() else "upload.mp4", topic)
     write_pack(folder, topic, script_text)
     jobs_update(job, video=final_file, stage="upload")
     jobs_event(job, "captions", "done", "Video upload ke liye taiyar")
@@ -781,7 +860,7 @@ def upload(video, topic, script, only_platforms=None):
     from app.services.upload_post import upload_post_service
 
     title, caption, description = texts(topic, script)
-    platforms = only_platforms or config.app.get("auto_platforms", ["youtube", "instagram"])
+    platforms = only_platforms or config.app.get(PROFILE["platform_key"], PROFILE["platforms"])
     thumb = os.path.join(os.path.dirname(video), "thumbnail.jpg")
     extra_thumb = {"thumbnail_path": thumb} if config.app.get("auto_thumbnail") and os.path.isfile(thumb) else {}
     return upload_post_service.upload_video(
@@ -791,7 +870,7 @@ def upload(video, topic, script, only_platforms=None):
             "youtube_title": title,
             "youtube_description": description,
             "privacyStatus": config.app.get("auto_youtube_privacy", "private"),
-            "tags": ["Shorts", "Hindi", "TechSamjho"],
+            "tags": ["Hindi", "TechSamjho", "Tech"] if is_long() else ["Shorts", "Hindi", "TechSamjho"],
         },
     )
 
@@ -842,7 +921,8 @@ def finish_upload(job, video, topic, result):
     links = find_links(result) if result.get("success") else {}
     if links:
         with open(UPLOADS, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"video": video, "topic": topic, "links": links}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"video": video, "topic": topic, "links": links, "kind": PROFILE["name"]},
+                               ensure_ascii=False) + "\n")
         print("Links:", ", ".join(f"{k}: {v}" for k, v in links.items()))
     log_history(topic, status, video)
     if not result.get("success"):
@@ -987,6 +1067,8 @@ def main():
     if sys.stdout is None or sys.stderr is None:
         # Started without a console (scheduled task): keep messages in a file instead.
         sys.stdout = sys.stderr = open(os.path.join(ROOT, "auto_run.log"), "a", encoding="utf-8")
+    if "--long" in sys.argv:
+        apply_profile("long")
     if "--refill" in sys.argv:
         return refill_command()
     if "--reupload" in sys.argv:
@@ -1017,7 +1099,7 @@ def main():
     topics = read_lines(TOPICS)
     rec = None
     if "--resume" in sys.argv:
-        rec = mod.find_resumable(None) if mod else None
+        rec = mod.find_resumable(None, source=PROFILE["job_source"]) if mod else None
         if not rec:
             print("Aisa koi adhura kaam nahi mila jo aage chalaya ja sake.")
             return 0
@@ -1031,7 +1113,7 @@ def main():
                 print(exc, "->", diagnose(exc)[1])
                 return 1
         topic = topics[0]
-        rec = mod.find_resumable(topic) if mod else None
+        rec = mod.find_resumable(topic, source=PROFILE["job_source"]) if mod else None
     job = None
     if mod:
         try:
@@ -1042,7 +1124,7 @@ def main():
                 mod.event(job, rec.get("stage") or "", "resume", "Adhura kaam aage se shuru")
                 print(f"Adhura kaam mila ({rec.get('stage')} step se): pehle ka kaam dobara nahi hoga.")
             else:
-                job = mod.create(topic, voice=current_voice())
+                job = mod.create(topic, source=PROFILE["job_source"], voice=current_voice())
         except Exception:
             job = None
     print("##STEP topic", flush=True)

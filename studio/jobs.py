@@ -91,16 +91,17 @@ def recover():
     return [r["id"] for r in rows]
 
 
-def find_resumable(topic=None, max_age_hours=48):
-    """Newest unfinished job (for this topic, or any). Jobs with an unclear upload are never resumed."""
+def find_resumable(topic=None, max_age_hours=48, source="auto"):
+    """Newest unfinished job (for this topic, or any). Jobs with an unclear upload are never resumed.
+    `source` keeps Shorts (auto) and long videos (long) apart."""
     cutoff = time.time() - max_age_hours * 3600
-    sql = ("SELECT * FROM jobs WHERE status IN ('interrupted','failed') AND source='auto' "
+    sql = ("SELECT * FROM jobs WHERE status IN ('interrupted','failed') AND source=? "
            "AND upload_state IN ('none','failed')")
     with connect() as con:
         if topic is None:
-            rows = con.execute(sql + " ORDER BY updated DESC LIMIT 5").fetchall()
+            rows = con.execute(sql + " ORDER BY updated DESC LIMIT 5", (source,)).fetchall()
         else:
-            rows = con.execute(sql + " AND topic=? ORDER BY updated DESC LIMIT 5", (topic,)).fetchall()
+            rows = con.execute(sql + " AND topic=? ORDER BY updated DESC LIMIT 5", (source, topic)).fetchall()
     for row in rows:
         try:
             when = datetime.strptime(row["updated"], "%Y-%m-%d %H:%M:%S").timestamp()

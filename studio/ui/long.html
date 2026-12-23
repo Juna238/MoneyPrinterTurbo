@@ -1,0 +1,20 @@
+<section class="page" id="page-long">
+  <div class="card">
+    <h2>Long video (lambi video)</h2>
+    <p class="sub">Alag setup: 16:9 (landscape) video, lagbhag 6 se 8 minute, sirf YouTube par. Isme Shorts wale topics, history aur Clip Finder ki chuni clips use nahi hoti. Voice aur music wahi lagti hain jo Voice Studio mein chuni hain. YouTube par video default mein <b>private</b> jaati hai (Settings mein badal sakte ho). Bahut lambi script ke liye Gemini ke kuch zyada requests lagte hain, isliye roz ka free limit dhyan mein rakho.</p>
+    <div class="btns" style="margin-top:6px">
+      <button class="btn pri" id="lgMake">Lambi video banao</button>
+      <button class="btn sm" id="lgResume">Adhura kaam aage chalao</button>
+      <button class="btn sm" id="lgReup" hidden>Upload dobara karo</button>
+      <button class="btn sm" id="lgRefill" title="Gemini naye long-video topics banata hai">Naye long topics banao (AI)</button>
+    </div>
+    <p class="muted" id="lgNote" style="margin:10px 2px 0"></p>
+  </div>
+  <div class="card">
+    <div class="row" style="margin-bottom:10px"><b>Long video topics</b><span class="badge info" id="lgCount">0</span>
+      <div class="btns" style="margin-left:auto"><button class="btn sm pri" id="lgSave">Save karo</button></div></div>
+    <textarea class="in" id="lgTopics" spellcheck="false" aria-label="Long video topics, ek line mein ek" style="min-height:180px"></textarea>
+    <p class="muted" style="margin:10px 2px 0">Ek line = ek video. <b>Sabse upar wala topic</b> agla long video banega. Title 100 akshar se chhota rakho.</p>
+  </div>
+  <div class="card"><b>Pichli long videos</b><div id="lgList" style="margin-top:10px"></div></div>
+</section>

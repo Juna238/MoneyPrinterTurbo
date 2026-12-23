@@ -103,6 +103,17 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px;margin:6px 0}
     </div>
     <div class="acts"><button class="btn" id="resume">↻ Adhura kaam aage chalao</button><button class="btn" id="refill">＋ Naye topics banao</button></div>
     <div class="msg" id="msg" hidden></div>
+    <div class="card" id="longCard" style="margin-top:12px">
+      <h2>🎬 Lambi video (YouTube)</h2>
+      <p class="mut small" style="margin:0 0 6px">Alag setup: 16:9 video, lagbhag 7 minute, sirf YouTube (private). Cloud par 30-40 minute ya zyada lag sakte hain. Shorts wale topics aur clips isme use nahi hote. Voice aur music wahi jo Sound tab mein chune hain.</p>
+      <label class="mut small">Long video ka topic (khali = long list ka agla topic)</label>
+      <input class="in" id="ltopicIn" maxlength="100" placeholder="Jaise: UPI kaise kaam karta hai, poori kahani">
+      <button class="go" id="lgo" style="padding:15px 14px;font-size:17px">▶ Lambi video banao<small>Shorts jaisa hi chalta hai, bas lamba aur landscape.</small></button>
+      <div class="acts"><button class="btn" id="lresume">↻ Adhura kaam aage chalao</button><button class="btn" id="lrefill">＋ Naye long topics</button></div>
+      <div class="msg" id="lmsg" hidden></div>
+      <h3 style="margin-top:12px">Aakhri long runs</h3>
+      <div id="lruns"><span class="mut">Load ho raha hai...</span></div>
+    </div>
     <div class="card" style="margin-top:12px">
       <h2>Aakhri runs <span class="mut" style="font-weight:400" id="upd"></span></h2>
       <div id="runs"><span class="mut">Load ho raha hai...</span></div>
@@ -175,6 +186,10 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px;margin:6px 0}
       <h2>Agle topics <span class="mut" style="font-weight:400" id="tqCount"></span></h2>
       <div id="tqList"><span class="mut">Abhi list khali hai.</span></div>
     </div>
+    <div class="card">
+      <h2>Agle long topics <span class="mut" style="font-weight:400" id="ltqCount"></span></h2>
+      <div id="ltqList"><span class="mut">Abhi list khali hai. Home par "Naye long topics" dabao.</span></div>
+    </div>
   </section>
 
   <!-- SETTINGS -->
@@ -200,7 +215,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px;margin:6px 0}
       </ul>
       <div class="acts"><a class="btn" style="text-align:center;text-decoration:none" href="https://studio.youtube.com" target="_blank" rel="noopener">YouTube Studio</a><a class="btn" style="text-align:center;text-decoration:none" id="ghLink" target="_blank" rel="noopener">GitHub Actions</a></div>
     </div>
-    <div class="card"><button class="btn" id="forget">Token hatao</button> <span class="mut small">v3.0</span></div>
+    <div class="card"><button class="btn" id="forget">Token hatao</button> <span class="mut small">v3.1</span></div>
   </section>
   </div>
 </div>
@@ -216,17 +231,17 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px;margin:6px 0}
 "use strict";
 const OWNER="Juna238", REPO="MoneyPrinterTurbo", REF="main", DATA="phone-data";
 const BASE=`https://api.github.com/repos/${OWNER}/${REPO}`;
-const MAKE="make-video.yml", TASK="studio-task.yml";
+const MAKE="make-video.yml", LMAKE="make-long-video.yml", TASK="studio-task.yml";
 const OUT={trending:"out/trending.json",clips:"out/clips.json",voice:"out/voice.json",history:"out/history.json"};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const safe=u=>/^https?:\/\//i.test(String(u||""))?esc(u):"#";
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const rid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
-let token="", timer=null, busy=false, lastActive=null;
+let token="", timer=null, busy=false, lastActive=null, lastLongActive=null, shortActive=false, longActive=false;
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
 try{ token=localStorage.getItem("ghtok")||""; }catch(e){}
-let opts=Object.assign({topic:"",voice:"",rate:1,clips:[],music:"random",mvol:0.15},store.get("opts",{}));
+let opts=Object.assign({topic:"",ltopic:"",voice:"",rate:1,clips:[],music:"random",mvol:0.15},store.get("opts",{}));
 const saveOpts=()=>{ store.set("opts",opts); renderHome(); };
 const H=()=>({"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"});
 
@@ -292,11 +307,12 @@ function show(){ $("#setup").hidden=!!token; $("#app").hidden=!token; $("#tabs")
 /* ---- HOME ---- */
 const label=r=>r.status!=="completed"?[r.status==="queued"?"Line mein":"Chal rahi hai","run"]:r.conclusion==="success"?["Ho gaya","ok"]:r.conclusion==="cancelled"?["Roki gayi","bad"]:["Fail","bad"];
 function renderHome(){
-  $("#topicIn").value=opts.topic; $("#hVoice").textContent=voiceName(opts.voice)+(Number(opts.rate)!==1?` (${opts.rate}x)`:"");
+  $("#topicIn").value=opts.topic; $("#ltopicIn").value=opts.ltopic||""; $("#hVoice").textContent=voiceName(opts.voice)+(Number(opts.rate)!==1?` (${opts.rate}x)`:"");
   $("#hMusic").textContent=musicName();
   $("#hClips").textContent=opts.clips.length?`${opts.clips.length} chuni`:"apne aap";
 }
 $("#topicIn").addEventListener("input",e=>{ opts.topic=e.target.value.trim(); store.set("opts",opts); });
+$("#ltopicIn").addEventListener("input",e=>{ opts.ltopic=e.target.value.trim(); store.set("opts",opts); });
 async function loadRuns(){
   clearTimeout(timer); if(!token) return;
   let cached=store.get("lastruns",null);
@@ -307,16 +323,18 @@ async function loadRuns(){
     const runs=(await r.json()).workflow_runs||[], active=runs.some(x=>x.status!=="completed");
     store.set("lastruns",runs.slice(0,6));
     if(lastActive&&!active&&runs[0]) notifyDone(runs[0]); lastActive=active?runs.find(x=>x.status!=="completed").id:null;
-    $("#go").disabled=active||busy;
+    shortActive=active; await loadLongRuns();
+    $("#go").disabled=active||longActive||busy; $("#lgo").disabled=active||longActive||busy;
     $("#runs").innerHTML=runs.length?runs.map(x=>{const [t,c]=label(x);return `<a class="row" style="text-decoration:none;color:inherit" href="${safe(x.html_url)}" target="_blank" rel="noopener"><div>${x.status!=="completed"?'<span class="dot"></span>':""}<b>Run #${x.run_number}</b><div class="mut small">${esc(ago(x.created_at))}${x.event==="schedule"?" · roz wala":""}</div></div><span class="pill ${c}">${t}</span></a>`}).join(""):'<span class="mut">Abhi koi run nahi. Upar wala button dabao.</span>';
     $("#upd").textContent="· "+new Date().toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"});
-    timer=setTimeout(loadRuns,active?10000:30000);
+    timer=setTimeout(loadRuns,active||longActive?10000:30000);
   }catch(e){ $("#runs").innerHTML=(cached&&cached.length?'<span class="mut">Internet nahi: purana data (pichli baar ka):</span>'+cached.map(x=>{const [t,c]=label(x);return `<div class="row"><b>Run #${x.run_number}</b><span class="pill ${c}">${t}</span></div>`}).join(""):'<span class="mut">Internet check karo. Dobara koshish ho rahi hai...</span>'); timer=setTimeout(loadRuns,10000); }
 }
 function summary(){ return `Topic: ${opts.topic||"list ka agla"}\nVoice: ${voiceName(opts.voice)}${Number(opts.rate)!==1?" ("+opts.rate+"x)":""}\nMusic: ${musicName()}\nClips: ${opts.clips.length?opts.clips.length+" chuni":"apne aap"}`; }
 const ASK={make:()=>"Naya video banega aur YouTube (private) + Instagram (turant public) par upload hoga.\n\n"+summary()+"\n\nChalu karein?",
   resume:()=>"Pichla adhura kaam usi jagah se aage chalega. Chalu karein?",refill:()=>"Naye topics ki list banegi (upload nahi hoga). Chalu karein?"};
 async function makeRun(action,extra){
+  if(longActive){ note($("#msg"),"Abhi long video ka kaam chal raha hai. Usse khatam hone do, phir bhejo.",true); return; }
   if(!confirm(ASK[action]())) return;
   busy=true; $("#go").disabled=true; note($("#msg"),"Bhej raha hoon...");
   const inputs={action}; if(action==="make"){ if(opts.topic) inputs.topic=opts.topic; if(opts.voice) inputs.voice=opts.voice; if(Number(opts.rate)!==1) inputs.rate=String(opts.rate); if(opts.clips.length) inputs.clips=opts.clips.map(c=>c.id).join(","); if(opts.music&&opts.music!=="random") inputs.music=opts.music; if(opts.music!=="none"&&Number(opts.mvol)!==0.15) inputs.music_volume=String(opts.mvol); }
@@ -325,6 +343,29 @@ async function makeRun(action,extra){
   busy=false; loadRuns();
 }
 $("#go").onclick=()=>makeRun("make"); $("#resume").onclick=()=>makeRun("resume"); $("#refill").onclick=()=>makeRun("refill");
+
+/* ---- LONG VIDEO (separate workflow: make-long-video.yml, YouTube only) ---- */
+async function loadLongRuns(){
+  try{ const r=await fetch(`${BASE}/actions/workflows/${LMAKE}/runs?per_page=4`,{headers:H(),cache:"no-store"});
+    if(r.status===404){ longActive=false; $("#lruns").innerHTML='<span class="mut">Long video ka workflow abhi GitHub par (main branch par) nahi hai. Pehle update main par jana chahiye.</span>'; return; }
+    if(!r.ok){ longActive=false; $("#lruns").innerHTML='<span class="mut">Long runs abhi nahi mile ('+r.status+').</span>'; return; }
+    const runs=(await r.json()).workflow_runs||[]; longActive=runs.some(x=>x.status!=="completed");
+    if(lastLongActive&&!longActive&&runs[0]) notifyDone(runs[0]); lastLongActive=longActive?runs.find(x=>x.status!=="completed").id:null;
+    $("#lruns").innerHTML=runs.length?runs.map(x=>{const [t,c]=label(x);return `<a class="row" style="text-decoration:none;color:inherit" href="${safe(x.html_url)}" target="_blank" rel="noopener"><div>${x.status!=="completed"?'<span class="dot"></span>':""}<b>Long run #${x.run_number}</b><div class="mut small">${esc(ago(x.created_at))}</div></div><span class="pill ${c}">${t}</span></a>`}).join(""):'<span class="mut">Abhi koi long run nahi. Upar wala button dabao.</span>';
+  }catch(e){ longActive=false; $("#lruns").innerHTML='<span class="mut">Internet check karo.</span>'; }
+}
+const LASK={make:()=>"Lambi video (16:9, lagbhag 7 minute) banegi aur sirf YouTube par upload hogi (private).\n\nTopic: "+(opts.ltopic||"long list ka agla")+"\nVoice: "+voiceName(opts.voice)+"\nMusic: "+musicName()+"\n\nCloud par 30-40 minute ya zyada lag sakte hain. Chalu karein?",
+  resume:()=>"Pichla adhura long video ka kaam usi jagah se aage chalega. Chalu karein?",refill:()=>"Naye long-video topics ki list banegi (upload nahi hoga). Chalu karein?"};
+async function makeLong(action){
+  if(shortActive||longActive){ note($("#lmsg"),"Abhi ek kaam chal raha hai (Shorts ya long). Usse khatam hone do, phir bhejo.",true); return; }
+  if(!confirm(LASK[action]())) return;
+  busy=true; $("#lgo").disabled=true; $("#go").disabled=true; note($("#lmsg"),"Bhej raha hoon...");
+  const inputs={action}; if(action==="make"){ if(opts.ltopic) inputs.topic=opts.ltopic; if(opts.voice) inputs.voice=opts.voice; if(Number(opts.rate)!==1) inputs.rate=String(opts.rate); if(opts.music&&opts.music!=="random") inputs.music=opts.music; if(opts.music!=="none"&&Number(opts.mvol)!==0.15) inputs.music_volume=String(opts.mvol); }
+  try{ await dispatch(LMAKE,inputs); note($("#lmsg"),"Shuru ho gaya ✓ Neeche 'Chal rahi hai' dikhega. 30-40 minute (ya zyada) baad dekhna."); if(action==="make"&&opts.ltopic){ opts.ltopic=""; saveOpts(); } setTimeout(loadRuns,3000); }
+  catch(e){ note($("#lmsg"),e.message||"Internet ki dikkat. Dobara try karo.",true); }
+  busy=false; loadRuns();
+}
+$("#lgo").onclick=()=>makeLong("make"); $("#lresume").onclick=()=>makeLong("resume"); $("#lrefill").onclick=()=>makeLong("refill");
 
 /* ---- TRENDING ---- */
 let trendData=store.get("trend",null), trendRegion="Sab";
@@ -454,12 +495,15 @@ async function loadVid(){
     if(h){ store.set("hist",h); } if(t){ store.set("topq",t); } }catch(e){}
   const h=store.get("hist",null), t=store.get("topq",null);
   if(h){ $("#hiAge").textContent="Update: "+agoUtc(h.fetched);
-    $("#hiList").innerHTML=h.rows.length?h.rows.map(r=>`<div class="row" style="align-items:flex-start"><div style="min-width:0"><b>${esc(r.topic)}</b><div class="mut small">${esc(r.time)}${r.error?" · "+esc(r.error):""}</div>
+    $("#hiList").innerHTML=h.rows.length?h.rows.map(r=>`<div class="row" style="align-items:flex-start"><div style="min-width:0"><b>${r.kind==="long"?'<span class="pill run" style="margin-right:6px">Lambi</span>':""}${esc(r.topic)}</b><div class="mut small">${esc(r.time)}${r.error?" · "+esc(r.error):""}</div>
       ${Object.entries(r.links||{}).map(([k,u])=>`<a class="small" style="margin-right:10px" href="${safe(u)}" target="_blank" rel="noopener">${esc(k)} ↗</a>`).join("")}</div>
       <span class="pill ${r.status==="UPLOADED"?"ok":r.status==="VIDEO_READY"?"warn":"bad"}">${r.status==="UPLOADED"?"Upload hua":r.status==="VIDEO_READY"?"Video taiyar":"Fail"}</span></div>`).join(""):'<span class="mut">Abhi koi record nahi.</span>'; }
-  if(t){ $("#tqCount").textContent="("+t.count+" bache)"; $("#tqList").innerHTML=t.next.length?t.next.map((x,i)=>`<div class="row"><span>${esc(x)}</span><button class="btn s" data-tq="${i}">Pehle banao</button></div>`).join(""):'<span class="mut">Abhi list khali hai. Home par "Naye topics banao" dabao.</span>'; window._tq=t.next; }
+  if(t){ $("#tqCount").textContent="("+t.count+" bache)"; $("#tqList").innerHTML=t.next.length?t.next.map((x,i)=>`<div class="row"><span>${esc(x)}</span><button class="btn s" data-tq="${i}">Pehle banao</button></div>`).join(""):'<span class="mut">Abhi list khali hai. Home par "Naye topics banao" dabao.</span>'; window._tq=t.next;
+    const ln=t.long_next||[]; $("#ltqCount").textContent="("+(t.long_count||0)+" bache)"; window._ltq=ln;
+    $("#ltqList").innerHTML=ln.length?ln.map((x,i)=>`<div class="row"><span>${esc(x)}</span><button class="btn s" data-ltq="${i}">Pehle banao</button></div>`).join(""):'<span class="mut">Abhi list khali hai. Home par "Naye long topics" dabao.</span>'; }
 }
 $("#hiGo").onclick=()=>loadVid();
+$("#ltqList").onclick=e=>{ const b=e.target.closest("[data-ltq]"); if(!b) return; opts.ltopic=window._ltq[+b.dataset.ltq]; saveOpts(); tab("home"); };
 $("#tqList").onclick=e=>{ const b=e.target.closest("[data-tq]"); if(!b) return; opts.topic=window._tq[+b.dataset.tq]; saveOpts(); tab("home"); };
 
 /* ---- SETTINGS ---- */

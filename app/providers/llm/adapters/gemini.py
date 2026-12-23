@@ -1,6 +1,7 @@
 """Google GenAI text generation."""
 
 import math
+import os
 
 from loguru import logger
 
@@ -10,6 +11,16 @@ from app.providers.llm.response import (
 )
 from app.providers.llm.transport import sanitize_error_message
 from app.utils.request_logging import trace_sdk_call
+
+
+def _max_output_tokens():
+    """8192 by default. Long videos ask for a much longer script, so auto.py raises it through
+    the MPT_MAX_OUTPUT_TOKENS environment variable (the CLI runs as a separate process)."""
+    try:
+        value = int(os.environ.get("MPT_MAX_OUTPUT_TOKENS", "") or 0)
+    except ValueError:
+        value = 0
+    return min(60000, max(1024, value)) if value else 8192
 
 
 def generate(*, prompt, model_name, llm_provider, api_key, base_url, request_timeout, max_retries) -> str:
@@ -32,7 +43,7 @@ def generate(*, prompt, model_name, llm_provider, api_key, base_url, request_tim
         top_k=1,
         # Gemini 2.5/3 "thinking" models count their hidden reasoning against this limit, and Hindi
         # (Devanagari) text needs many tokens, so 2048 cut scripts off (finish_reason=MAX_TOKENS).
-        max_output_tokens=8192,
+        max_output_tokens=_max_output_tokens(),
         safety_settings=[
             types.SafetySetting(
                 category="HARM_CATEGORY_HARASSMENT",

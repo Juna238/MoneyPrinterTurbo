@@ -54,6 +54,18 @@ def duration(file):
     return round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 2) if m else 0
 
 
+def video_size(file):
+    """(width, height) of a video; the Shorts size when it cannot be read (the old fixed behaviour)."""
+    r = subprocess.run([ffmpeg(), "-hide_banner", "-i", file], capture_output=True, text=True, errors="replace",
+                       creationflags=NO_WINDOW)
+    for line in r.stderr.splitlines():
+        if "Video:" in line:
+            m = re.search(r"[ ,](\d{2,5})x(\d{2,5})[ ,\[]", line)
+            if m and int(m[1]) > 0 and int(m[2]) > 0:
+                return int(m[1]), int(m[2])
+    return 1080, 1920
+
+
 def parse_srt(file):
     cues = []
     try:
@@ -88,7 +100,9 @@ def info(params):
         return {"ok": False, "error": "Is folder mein video file nahi mili."}
     srt = os.path.join(path, "captions.srt")
     edits = sorted(os.path.basename(p) for p in glob.glob(os.path.join(path, "edit-*.mp4")))
+    width, height = video_size(os.path.join(path, base))
     return {"ok": True, "base": base, "clean": bool(clean), "duration": duration(os.path.join(path, base)),
+            "width": width, "height": height,
             "cues": parse_srt(srt), "songs": songs(), "edits": edits,
             "has_original": os.path.isfile(os.path.join(path, "upload-original.mp4")),
             "transition": (common.app_config()[0].get("auto_transition") or "none"), "transitions": TRANSITIONS}
@@ -126,16 +140,24 @@ def ass_time(t):
     return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
 
 
-def make_ass(cues, opts, path):
-    size = int(min(130, max(50, opts.get("cap_size", 87))))
+def make_ass(cues, opts, path, dims=(1080, 1920)):
+    """Captions/title file. `dims` is the video size, so a 16:9 long video is not treated as a Short."""
+    width, height = dims
+    portrait = height >= width
+    f = height / 1920.0  # the caption size slider is defined for a 1920-high Short
+    size = int(round(min(130, max(50, opts.get("cap_size", 87))) * f))
     pos = opts.get("cap_pos", "bottom")
-    align, marginv = {"bottom": (2, 400), "middle": (5, 0), "top": (8, 260)}.get(pos, (2, 400))
-    lines = ["[Script Info]", "ScriptType: v4.00+", "PlayResX: 1080", "PlayResY: 1920", "WrapStyle: 0", "",
+    # margins were chosen for 1080x1920 (Short) and 1920x1080 (long); other sizes scale from those
+    m = height / (1920.0 if portrait else 1080.0)
+    low, high = (int(round(v * m)) for v in ((400, 260) if portrait else (70, 60)))
+    side, slide = int(round(40 * m)), int(round(70 * m))
+    align, marginv = {"bottom": (2, low), "middle": (5, 0), "top": (8, high)}.get(pos, (2, low))
+    lines = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}", "WrapStyle: 0", "",
              "[V4+ Styles]",
              "Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,"
              "StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding",
-             f"Style: Default,Noto Sans Devanagari,{size},&Hffffff,&Hffffff,&H0,&H0,-1,0,0,0,100,100,0,0,1,6,0,{align},40,40,{marginv},1",
-             f"Style: Title,Noto Sans Devanagari,{int(size * 1.15)},&H0000E5FF,&H0000E5FF,&H0,&H0,-1,0,0,0,100,100,0,0,1,7,0,8,40,40,260,1",
+             f"Style: Default,Noto Sans Devanagari,{size},&Hffffff,&Hffffff,&H0,&H0,-1,0,0,0,100,100,0,0,1,{6 * f:g},0,{align},{side},{side},{marginv},1",
+             f"Style: Title,Noto Sans Devanagari,{int(size * 1.15)},&H0000E5FF,&H0000E5FF,&H0,&H0,-1,0,0,0,100,100,0,0,1,{7 * f:g},0,8,{side},{side},{high},1",
              "", "[Events]", "Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"]
     if opts.get("captions", True):
         for c in cues:
@@ -150,7 +172,7 @@ def make_ass(cues, opts, path):
             start, dur = float(t.get("start", 0)), min(15.0, max(1.0, float(t.get("dur", 3))))
         except (TypeError, ValueError):
             start, dur = 0.0, 3.0
-        anim = {"fade": r"{\fad(400,400)}", "slide": r"{\move(540,330,540,260,0,350)\fad(250,300)}",
+        anim = {"fade": r"{\fad(400,400)}", "slide": r"{\move(%d,%d,%d,%d,0,350)\fad(250,300)}" % (width // 2, high + slide, width // 2, high),
                 "pop": r"{\fscx60\fscy60\t(0,300,\fscx100\fscy100)\fad(150,250)}"}.get(t.get("anim"), r"{\fad(400,400)}")
         place = {"top": "", "middle": r"{\an5}", "bottom": r"{\an2}"}.get(t.get("pos"), "")
         lines.append(f"Dialogue: 1,{ass_time(start)},{ass_time(start + dur)},Title,,0,0,0,,{place}{anim}{text}")
@@ -158,14 +180,15 @@ def make_ass(cues, opts, path):
         f.write("\n".join(lines) + "\n")
 
 
-def build_command(path, base, opts, total, segs, out):
+def build_command(path, base, opts, total, segs, out, dims=(1080, 1920)):
     """ffmpeg command: colour -> captions -> cut/reorder -> fades -> music -> loudness."""
     c = lambda v, lo, hi, d: min(hi, max(lo, float(v if v is not None else d)))
     bright, contrast, sat = c(opts.get("brightness"), -0.3, 0.3, 0), c(opts.get("contrast"), 0.7, 1.5, 1), c(opts.get("saturation"), 0, 2, 1)
     vol = c(opts.get("voice_volume"), 0, 2, 1)
     fade = c(opts.get("fade"), 0, 2, 0)
     k = len(segs)
-    g = [f"[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,"
+    w, h = dims
+    g = [f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,"
          f"eq=brightness={bright}:contrast={contrast}:saturation={sat},"
          "ass=edit.ass:fontsdir=fonts:shaping=complex[vb]",
          f"[0:a]volume={vol}[ab]"]
@@ -239,14 +262,15 @@ def render(data):
     font = common.path("resource", "fonts", "NotoSansDevanagari-Regular.ttf")
     if os.path.isfile(font):
         shutil.copy(font, fonts)
+    dims = video_size(os.path.join(path, base))
     try:
-        make_ass(cues, opts, os.path.join(path, "edit.ass"))
+        make_ass(cues, opts, os.path.join(path, "edit.ass"), dims)
     except (OSError, ValueError, TypeError) as exc:
         return {"ok": False, "error": f"Title/captions banane mein dikkat: {exc}"}
     total = round(sum(e - s for s, e in segs), 2)
     name = f"edit-{int(time.time())}.mp4"
     job = name
-    cmd = build_command(path, base, opts, total, segs, name)
+    cmd = build_command(path, base, opts, total, segs, name, dims)
     with LOCK:
         JOBS[job] = {"state": "running", "pct": 0, "error": "", "file": name, "task": os.path.basename(path), "total": total}
     threading.Thread(target=run_ffmpeg, args=(job, cmd, path, total), daemon=True).start()
