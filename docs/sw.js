@@ -1,5 +1,5 @@
 /* Service worker: keeps the app screen working with no internet. GitHub data is never cached here. */
-const VERSION = "v6";
+const VERSION = "v7";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/icon-180.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => {

@@ -16,7 +16,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BRANCH = "bot-data"
 FILES = ["topics.txt", "history.txt", "topics_long.txt", "history_long.txt", "uploads.jsonl", "tool_events.jsonl",
-         os.path.join("state", "studio.db")]
+         os.path.join("state", "studio.db"), os.path.join("state", "toolhub.json")]
 # (topic list, history) of Shorts and of long videos: each list is merged on its own
 TOPIC_SETS = [("topics.txt", "history.txt"), ("topics_long.txt", "history_long.txt")]
 MAX_MB = 60

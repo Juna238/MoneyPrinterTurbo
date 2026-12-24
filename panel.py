@@ -32,13 +32,14 @@ URL = f"http://127.0.0.1:{PORT}/"
 RAW = "https://raw.githubusercontent.com/Juna238/MoneyPrinterTurbo/auto-upload/"
 STUDIO_FILES = ["studio/__init__.py", "studio/common.py", "studio/branding.py", "studio/voices.py",
                 "studio/trending.py", "studio/clips.py", "studio/analytics.py", "studio/jobs.py",
-                "studio/editor.py", "studio/longvideo.py", "studio/ui/long.html", "studio/ui/long.js",
+                "studio/editor.py", "studio/longvideo.py", "studio/toolhub.py", "studio/uploaders.py",
+                "studio/ytauth.py", "studio/health.py", "studio/ui/long.html", "studio/ui/long.js",
                 "studio/ui/branding.html", "studio/ui/branding.js",
                 "studio/ui/voice.html", "studio/ui/voice.js", "studio/ui/trending.html", "studio/ui/trending.js",
                 "studio/ui/clips.html", "studio/ui/clips.js", "studio/ui/analytics.html", "studio/ui/analytics.js",
                 "studio/ui/editor.html", "studio/ui/editor.js", "studio/ui/jobs.html", "studio/ui/jobs.js"]
-UPDATE_FILES = ["auto.py", "panel.py", "app/services/upload_post.py"] + STUDIO_FILES
-OPTIONAL_FILES = set(STUDIO_FILES)  # a missing optional file only switches that feature off
+UPDATE_FILES = ["auto.py", "panel.py", "app/services/upload_post.py", "UPDATE.bat"] + STUDIO_FILES
+OPTIONAL_FILES = set(STUDIO_FILES) | {"UPDATE.bat"}  # a missing optional file only switches that feature off
 SEED_FILES = ["topics_long.txt", "LONG_VIDEO.bat"]  # downloaded only when missing, never overwritten (user edits them)
 TASK_NAME = "TechSamjho Daily"
 MEDIA_HOSTS = "https://cdn.pixabay.com https://i.vimeocdn.com https://player.vimeo.com https://static.pexels.com https://yt3.ggpht.com https://i.ytimg.com"
@@ -92,86 +93,40 @@ def upload_links():
     for line in read("uploads.jsonl").splitlines():
         try:
             item = json.loads(line)
-            out[item["video"]] = item.get("links", {})
+            out.setdefault(item["video"], {}).update(item.get("links") or {})
         except (ValueError, KeyError):
             continue
     return out
 
 
-def tool_chains():
-    from app.config import config
-
-    a = config.app
-    has = lambda v: bool([x for x in (v if isinstance(v, list) else [v]) if x])
-    return [
-        ("Script writer (AI)", [
-            ("Gemini 3.5 Flash", "llm:gemini-3.5-flash", has(a.get("gemini_api_key")), "Primary"),
-            ("Gemini 3.1 Flash Lite", "llm:gemini-3.1-flash-lite", has(a.get("gemini_api_key")), "Backup"),
-            ("Groq", "llm:groq", has(a.get("groq_api_key")), "Backup"),
-            ("OpenRouter", "llm:openrouter", has(a.get("openrouter_api_key")), "Backup")], ""),
-        ("Video clips", [
-            ("Pixabay", "clips:pixabay", has(a.get("pixabay_api_keys")), "Primary"),
-            ("Coverr", "clips:coverr", has(a.get("coverr_api_keys")), "Backup")], ""),
-        ("Voice", voice_rows(a, has),
-         "Chosen in Voice Studio. If it fails, the next one is used and the job continues."),
-        ("Captions", [("FFmpeg captions (built in)", "captions:ffmpeg-ass", True, "Primary"),
-                      ("Video without captions", "captions:no-captions-backup", True, "Backup")],
-         "Runs on this computer. No online limit."),
-        ("Thumbnail", [("FFmpeg frame + headline", "ffmpeg", True, "Primary")],
-         "Never blocks a video: if it fails the video is still made."),
-        ("Upload", [("Upload-Post (YouTube + Instagram)", "upload:upload-post", has(a.get("upload_post_api_key")), "Primary"),
-                    ("Manual upload pack (video + title/caption file)", "upload:manual-pack", True, "Backup")],
-         "A second online uploader needs its own YouTube/Instagram login, so the backup is a ready folder you can post by hand. "
-         "Free Upload-Post plan: 10 uploads per month."),
-    ]
-
-
-def voice_rows(a, has):
-    sel = a.get("auto_voice") or "hi-IN-MadhurNeural-Male"
-    alts = ["en-IN-NeerjaNeural-Female", "en-IN-PrabhatNeural-Male"] if sel.startswith("en-") else \
-        ["hi-IN-SwaraNeural-Female", "hi-IN-MadhurNeural-Male"]
-    rows = [(sel, "voice:" + sel, True, "Primary")] + [(v, "voice:" + v, True, "Backup") for v in alts if v != sel]
-    if has(a.get("gemini_api_key")) and not sel.startswith("gemini:"):
-        rows.append(("Gemini speech (Puck)", "voice:gemini:Puck-Upbeat", True, "Backup"))
-    return rows
+def tool_manager():
+    """studio/toolhub.py, or None on a half-updated install (the panel must still open)."""
+    try:
+        from studio import toolhub
+        return toolhub
+    except Exception:
+        return None
 
 
 def tools_info():
+    from app.config import config
+
     events = []
     for line in read("tool_events.jsonl").splitlines():
         try:
             events.append(json.loads(line))
         except ValueError:
             continue
-    last_ok, last_err = {}, {}
-    for e in events:
-        if e["status"] == "ok":
-            last_ok[e["tool"]] = e
-        elif e["status"] == "error":
-            last_err[e["tool"]] = e
-    chains = []
-    for title, items, note in tool_chains():
-        newest = max((last_ok[t]["t"] for _, t, _, _ in items if t in last_ok), default="")
-        rows = []
-        for name, tool, configured, role in items:
-            ok, err = last_ok.get(tool), last_err.get(tool)
-            if not configured:
-                status = "Authentication Required"
-            elif err and (not ok or err["t"] > ok["t"]):
-                text = err["detail"].lower()
-                status = ("Limit Reached" if any(k in text for k in ("quota", "exhausted", "limit reached")) else
-                          "Rate Limited" if any(k in text for k in ("429", "rate limit")) else
-                          "Authentication Required" if any(k in text for k in ("api key", "api_key", "permission", "401", "403")) else
-                          "Temporarily Unavailable")
-            elif ok and ok["t"] == newest:
-                status = "Active" if role == "Primary" else "Backup Active"
-            else:
-                status = "Available"
-            rows.append({"name": name, "role": role, "cost": "Free", "status": status,
-                         "last_ok": ok["t"] if ok else "", "last_error": (err["detail"] if err else "")[:160],
-                         "last_error_time": err["t"] if err else ""})
-        chains.append({"title": title, "rows": rows, "note": note})
-    changes = [e for e in events if e["status"] in ("switched", "error")][-25:][::-1]
+    changes = [e for e in events if e.get("status") in ("switched", "error", "retry", "skipped")][-25:][::-1]
+    hub = tool_manager()
+    if not hub:
+        return {"chains": [], "changes": changes,
+                "error": "Tool manager file nahi mili. Settings mein 'Naya version download karo' dabao."}
+    chains = hub.report(config.app, {"azure": config.azure, "elevenlabs": config.elevenlabs})
+    voice = config.app.get("auto_voice") or "hi-IN-MadhurNeural-Male"
+    for chain in chains:
+        if chain["rows"] and chain["rows"][0]["id"].startswith("voice:"):
+            chain["note"] = f"Voice Studio mein chuni hui: {voice}. Wo fail ho to agli awaaz."
     return {"chains": chains, "changes": changes}
 
 
@@ -193,46 +148,101 @@ def videos_list(history):
     return out
 
 
+# Settings field -> the key name it has in config.toml
+APP_KEYS = {"gemini_api_key": "gemini_api_key", "upload_post_api_key": "upload_post_api_key",
+            "groq_api_key": "groq_api_key", "openrouter_api_key": "openrouter_api_key",
+            "cloudflare_api_key": "cloudflare_api_key", "cloudflare_account_id": "cloudflare_account_id",
+            "pollinations_api_key": "pollinations_api_key", "youtube_api_key": "youtube_api_key",
+            "auto_elevenlabs_voice_id": "auto_elevenlabs_voice_id", "zernio_api_key": "zernio_api_key",
+            "bundle_social_api_key": "bundle_social_api_key", "bundle_social_team_id": "bundle_social_team_id",
+            "postiz_api_key": "postiz_api_key", "postiz_url": "postiz_url",
+            "youtube_client_id": "youtube_client_id", "youtube_client_secret": "youtube_client_secret"}
+# these may hold several keys, written with commas
+LIST_KEYS = {"pixabay": "pixabay_api_keys", "pexels": "pexels_api_keys", "coverr": "coverr_api_keys"}
+# settings stored in their own config.toml section
+SECTION_KEYS = {"azure_speech_key": ("azure", "speech_key"), "azure_speech_region": ("azure", "speech_region"),
+                "elevenlabs_api_key": ("elevenlabs", "api_key")}
+
+
 def get_settings():
     from app.config import config
 
     a = config.app
+    keys = {field: (1 if a.get(name) else 0) for field, name in APP_KEYS.items()}
+    keys.update({field: len([x for x in (a.get(name) or []) if x]) for field, name in LIST_KEYS.items()})
+    keys.update({field: (1 if (getattr(config, section, None) or {}).get(name) else 0)
+                 for field, (section, name) in SECTION_KEYS.items()})
+    hub = tool_manager()
+    methods = []
+    if hub:
+        methods = [pid.split(":", 1)[1] for pid in hub.PROVIDERS
+                   if pid.startswith("upload:") and pid != "upload:manual-pack" and hub.configured(pid, a)]
+        llm = any(pid.startswith("llm:") and hub.configured(pid, a) for pid in hub.PROVIDERS)
+    else:
+        llm = bool(a.get("gemini_api_key"))
+        methods = ["upload-post"] if a.get("upload_post_api_key") else []
     return {
         "profile": a.get("upload_post_username", ""),
         "platforms": a.get("auto_platforms", ["youtube", "instagram"]),
         "privacy": a.get("auto_youtube_privacy", "private"),
         "thumbnail": bool(a.get("auto_thumbnail", False)),
-        "keys": {
-            "gemini": 1 if a.get("gemini_api_key") else 0,
-            "upload_post": 1 if a.get("upload_post_api_key") else 0,
-            "groq": 1 if a.get("groq_api_key") else 0,
-            "openrouter": 1 if a.get("openrouter_api_key") else 0,
-            "pixabay": len([x for x in (a.get("pixabay_api_keys") or []) if x]),
-            "coverr": len([x for x in (a.get("coverr_api_keys") or []) if x]),
-        },
+        "youtube_connected": bool(a.get("youtube_refresh_token")),
+        "youtube_audited": bool(a.get("youtube_api_audited")),
+        "upload_methods": methods,
+        "ready": {"llm": llm, "clips": any(keys[f] for f in LIST_KEYS), "upload": bool(methods)},
+        "keys": keys,
     }
 
 
 def save_settings(data):
+    """Store what the user filled in. Returns "" or what is wrong (then nothing is saved)."""
     from app.config import config
 
     a = config.app
-    if str(data.get("profile", "")).strip():
-        a["upload_post_username"] = data["profile"].strip()
+
+    def text(field):
+        return str(data.get(field, "")).strip()
+
+    url = text("postiz_url")
+    if url and not re.match(r"^(https://|http://(localhost|127\.0\.0\.1)([:/]|$))", url):
+        return "Postiz URL https:// se shuru hona chahiye"
+    for field, pattern, label in (("cloudflare_account_id", r"^[A-Za-z0-9]+$", "Cloudflare Account ID"),
+                                  ("azure_speech_region", r"^[A-Za-z0-9-]+$", "Azure region")):
+        if text(field) and not re.match(pattern, text(field)):
+            return f"{label} galat lag raha hai"
+    changed = set()
+    if text("profile"):
+        a["upload_post_username"] = text("profile")
+        changed.add("upload_post_username")
     plats = [p for p in data.get("platforms", []) if p in ("youtube", "instagram")]
     if plats:
         a["auto_platforms"] = plats
     if "thumbnail" in data:
         a["auto_thumbnail"] = bool(data["thumbnail"])
+    if "youtube_audited" in data:
+        a["youtube_api_audited"] = bool(data["youtube_audited"])
     if data.get("privacy") in ("private", "unlisted", "public"):
         a["auto_youtube_privacy"] = data["privacy"]
-    for key in ("gemini_api_key", "upload_post_api_key", "groq_api_key", "openrouter_api_key"):
-        if str(data.get(key, "")).strip():
-            a[key] = data[key].strip()
-    for field, target in (("pixabay", "pixabay_api_keys"), ("coverr", "coverr_api_keys")):
-        if str(data.get(field, "")).strip():
-            a[target] = [k.strip() for k in data[field].split(",") if k.strip()]
+    for field, name in APP_KEYS.items():
+        if text(field):
+            a[name] = text(field)
+            changed.add(name)
+    if "upload_post_api_key" in changed:
+        a["upload_post_enabled"] = True
+        a.setdefault("upload_post_auto_upload", False)
+    for field, name in LIST_KEYS.items():
+        if text(field):
+            a[name] = [k.strip() for k in data[field].split(",") if k.strip()]
+            changed.add(name)
+    for field, (section, name) in SECTION_KEYS.items():
+        if text(field):
+            getattr(config, section)[name] = text(field)
+            changed.add(f"{section}.{name}")
     config.save_config()
+    hub = tool_manager()
+    if hub and changed:  # a new key gets a fresh chance right away
+        hub.clear([pid for pid, row in hub.PROVIDERS.items() if changed & set(row[3])])
+    return ""
 
 
 def py_exe():
@@ -422,11 +432,12 @@ def open_folder(which, task=""):
     return {"ok": True}
 
 
-def self_update():
+def self_update(skip=()):
+    """Download the newest files. UPDATE.bat passes itself in skip: a running .bat must not be replaced."""
     changed, errors = [], []
     fetched = {}
     seeds = [n for n in SEED_FILES if not os.path.isfile(os.path.join(ROOT, n))]
-    for name in UPDATE_FILES + seeds:
+    for name in [n for n in UPDATE_FILES + seeds if n not in skip]:
         try:
             req = urllib.request.Request(RAW + name, headers={"User-Agent": "TechSamjho-panel"})
             with urllib.request.urlopen(req, timeout=40) as resp:
@@ -487,7 +498,7 @@ def state():
         last = {**last, "advice": safe(errors, "advice", lambda: explain(last["status"] + ": " + last["reason"]), "")}
     settings = safe(errors, "settings", get_settings, {
         "profile": "", "platforms": ["youtube", "instagram"], "privacy": "private",
-        "keys": {"gemini": 0, "upload_post": 0, "groq": 0, "openrouter": 0, "pixabay": 0, "coverr": 0}})
+        "keys": {}, "ready": {}, "upload_methods": []})
     can_re = bool(last and last["kind"] == "fail" and last["status"] == "UPLOAD_FAILED"
                   and last["video"] and os.path.isfile(last["video"]))
     return {
@@ -506,7 +517,8 @@ MOD_GET, MOD_POST, STUDIO = {}, {}, {"mods": [], "problems": [], "pages": "", "s
 def load_studio():
     """Studio features live in the studio/ folder. If one is missing or broken the rest still work."""
     import importlib
-    for name in ("branding", "voices", "trending", "clips", "analytics", "jobs", "editor", "longvideo"):
+    for name in ("branding", "voices", "trending", "clips", "analytics", "jobs", "editor", "longvideo",
+                 "ytauth", "health"):
         if not os.path.isfile(os.path.join(ROOT, "studio", name + ".py")):
             continue
         try:
@@ -753,8 +765,8 @@ class Handler(BaseHTTPRequestHandler):
                     f.write("\n".join(lines) + ("\n" if lines else ""))
                 return self.send_json({"ok": True, "count": len(lines)})
             if path == "/api/settings":
-                save_settings(data)
-                return self.send_json({"ok": True})
+                problem = save_settings(data)
+                return self.send_json({"ok": not problem, "error": problem})
             if path == "/api/open":
                 return self.send_json(open_folder(data.get("which", "app"), data.get("id", "")))
             if path == "/api/shortcut":
@@ -968,6 +980,7 @@ main{overflow:auto;padding:26px 32px 60px;scroll-behavior:smooth}
 .btn:active:not(:disabled){transform:none}
 a.btn{text-decoration:none}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+.busy{opacity:.6;pointer-events:none;cursor:progress}.btn.busy::after{content:" …"}
 .btn.pri{background:var(--grad);color:var(--on-grad);border:0;box-shadow:0 8px 24px rgba(var(--acc-rgb),.25)}
 .btn.bad{background:rgba(var(--bad-rgb),.15);color:var(--bad-ink);border-color:rgba(var(--bad-rgb),.5)}
 .btn.sm{padding:7px 12px;font-size:13px;border-radius:10px}
@@ -1196,13 +1209,14 @@ dialog.player{max-width:430px;padding:12px}dialog.player video{width:100%;max-he
 
       <!-- TOOLS -->
       <section class="page" id="page-tools">
-        <div class="card"><h2>Tool status</h2><p class="sub">Each job uses the first working service. If one hits a limit or fails, the next backup is used automatically. Nothing paid is ever used.</p><div id="toolChains"></div></div>
+        <div class="card"><h2>Tool status</h2><p class="sub">Har kaam pehle chalne wale tool se hota hai. Limit ya error aaye to agla apne aap. Paid tool kabhi apne aap nahi chalta. Free limits service badal sakti hai.</p>
+          <div class="btns"><button class="btn sm pri" id="toolCheck">Sab tools check karo</button><button class="btn sm" id="toolRefresh">Refresh</button></div><div id="toolCheckOut" class="muted" style="margin-top:8px"></div><div id="toolChains"></div></div>
         <div class="card"><h2>Recent switches and errors</h2><p class="sub">Newest first.</p><div id="toolChanges"></div></div>
       </section>
 
       <!-- SETTINGS -->
       <section class="page" id="page-settings">
-        <div class="card"><h2>Upload</h2><p class="sub">Kahan upload karna hai. Upload-Post par jo profile bana hai wahi naam likho.</p>
+        <div class="card"><h2>Upload</h2><p class="sub">Kahan upload karna hai. Upload-Post use karte ho to us par jo profile bana hai wahi naam likho.</p>
           <div class="grid g2">
             <div><label class="f" for="setProfile">Upload-Post profile naam</label><input class="in" id="setProfile" placeholder="default" autocomplete="off">
               <p class="muted" style="margin:6px 0 0;font-size:12.5px">Aapke account par ye <b>default</b> hai. API key ka box alag hai.</p></div>
@@ -1215,7 +1229,14 @@ dialog.player{max-width:430px;padding:12px}dialog.player video{width:100%;max-he
             <p class="muted" style="margin:8px 0 0;font-size:12.5px">Thumbnail har video ke liye banta hai (Videos page par dikhta hai). YouTube par custom thumbnail ke liye channel verified hona chahiye, isliye ye abhi band hai. Pehle bina iske upload chalne do.</p></div>
           <p class="muted" style="margin:14px 0 0;font-size:12.5px">Instagram Reels hamesha turant public hoti hain. Shuru mein Private rakho, dekh kar khud Public karo.</p></div>
         </div>
-        <div class="card"><h2>API keys</h2><p class="sub">Key yahan kabhi dikhai nahi jati. Naya daloge to purani badal jayegi. Khali chhodo = purani rahegi.</p><div id="keyRows"></div></div>
+        <div class="card"><h2>API keys</h2><p class="sub">Key yahan kabhi dikhai nahi jati. Naya daloge to purani badal jayegi. Khali chhodo = purani rahegi.</p><div id="keyRows"></div>
+          <details style="margin-top:12px"><summary>Backup keys (AI, clips, awaaz) - optional</summary><div class="body" id="backupRows"></div></details></div>
+        <div class="card"><h2>Upload ke raaste</h2><p class="sub">Ek ki limit khatam ho to app agla apne aap use karta hai. Kam se kam ek bharo; do ya zyada ho to upload kam rukega. Nateeja pata na ho to dobara nahi bhejta, taaki video do baar na chadhe.</p>
+          <div id="uploadRows"></div>
+          <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px"><b>YouTube API (seedha, sirf YouTube)</b> <span class="badge info" id="ytStat">-</span>
+            <p class="muted" style="margin:6px 0 10px;font-size:12.5px">Google Cloud mein YouTube Data API v3 chalu karo, "Desktop app" wala OAuth client banao, Client ID aur Secret upar bhar kar Save karo, phir Connect dabao. Google audit ke bina is raaste se video sirf Private rehti hai.</p>
+            <div class="btns"><button class="btn sm" id="ytConnect">YouTube connect karo</button><button class="btn sm" id="ytDisconnect">Hatao</button><a class="btn sm" id="ytLink" target="_blank" rel="noopener" hidden>Google permission page kholo</a></div>
+            <label class="toggle" style="margin-top:12px"><input type="checkbox" id="ytAudited"> Mera Google project audit pass kar chuka hai (tabhi Public/Unlisted bhi is raaste se)</label></div></div>
         <div class="card"><h2>Roz apne aap chalao</h2><p class="sub">Windows ka scheduler roz tay samay par ek video banata aur upload karta hai. PC chalu (sleep nahi) hona chahiye.</p>
           <div class="row"><div><label class="f" for="schedTime">Samay</label><input class="in" id="schedTime" type="time" value="09:00" style="width:150px"></div>
             <button class="btn sm" id="schedOn" style="margin-top:24px">Chalu karo</button><button class="btn sm" id="schedOff" style="margin-top:24px">Band karo</button>
@@ -1238,12 +1259,12 @@ dialog.player{max-width:430px;padding:12px}dialog.player video{width:100%;max-he
         <div class="card"><h2>Kuch gadbad ho to</h2><p class="sub">Zyada tar errors khud theek ho jate hain. Na ho to ye dekho.</p>
           <details><summary>Upload fail: 400 Bad Request</summary><div class="body"><ul><li>Settings mein profile naam <code>default</code> hona chahiye (jo Upload-Post par dikhta hai).</li><li>Upload-Post par YouTube/Instagram us profile se Connect hone chahiye.</li><li>History mein us line ka laal reason aur peela salah padho.</li></ul></div></details>
           <details><summary>Instagram gaya par YouTube nahi gaya</summary><div class="body"><ul><li>Upload-Post dashboard kholo, upload history mein YouTube ke saamne error dikhega.</li><li>YouTube ko Upload-Post mein Disconnect karke dobara Connect karo (channel ka naam badla ho to zaroor).</li><li>Fir "Sirf dobara upload" dabao. Ye <b>sirf fail hua platform</b> dobara bhejta hai, Instagram par dobara post nahi hota.</li></ul></div></details>
-          <details><summary>Gemini / API limit khatam (429, quota)</summary><div class="body">Free limit roz reset hoti hai. App pehle dusra Gemini model, phir Groq, phir OpenRouter try karta hai (agar unki keys Settings mein hain). Backup keys daal do to kabhi nahi rukega.</div></details>
+          <details><summary>Gemini / API limit khatam (429, quota)</summary><div class="body">Free limit roz reset hoti hai. App pehle dusra Gemini model, phir Groq, OpenRouter, Cloudflare aur Pollinations try karta hai (jinki keys Settings mein hain). Backup keys daal do to kabhi nahi rukega.</div></details>
           <details><summary>Clips topic se match nahi karte</summary><div class="body">Pixabay stock clips hain, isliye kabhi-kabhi ajeeb nikalte hain. Topic mein saaf English keyword (jaise "smartphone", "AI") rakho to clips behtar milte hain.</div></details>
           <details><summary>Panel khulta nahi / window band</summary><div class="body"><ul><li>Desktop wale <b>TechSamjho</b> icon par double-click karo, ya <code>APP.bat</code> chalao.</li><li>Pehle ek window pehle se khuli ho to wahi khulegi.</li></ul></div></details>
         </div>
         <div class="card"><h2>Computer band ho tab phone se chalana</h2><p class="sub">PC band hone par ye panel nahi chal sakta. Uske liye GitHub ka cloud workflow hai.</p>
-          <ol style="margin:0;padding-left:20px;color:var(--ink2)"><li>GitHub repo → Settings → Secrets and variables → Actions → keys daalo: <code>GEMINI_API_KEY</code>, <code>PIXABAY_API_KEY</code>, <code>UPLOAD_POST_API_KEY</code>, <code>UPLOAD_POST_USER</code> (=default).</li><li>Settings → General → Default branch = <code>auto-upload</code>.</li><li>Phone par GitHub app → repo → Actions → <b>Make Short and upload</b> → Run workflow (action: make / resume / refill).</li><li>Ya GitHub Pages se phone app: Settings → Pages → Branch <code>auto-upload</code>, folder <code>/docs</code> → Save. Phir wo link phone mein kholo aur 'Add to Home screen' karo.</li><li>Cloud har run ke baad topics, history aur adhure jobs <code>bot-data</code> branch mein save karta hai, isliye agla run shuru se nahi chalta.</li><li>Video Artifacts mein <b>video-and-logs</b> se milegi.</li></ol></div>
+          <ol style="margin:0;padding-left:20px;color:var(--ink2)"><li>GitHub repo → Settings → Secrets and variables → Actions → keys daalo: <code>GEMINI_API_KEY</code>, <code>PIXABAY_API_KEY</code>, <code>UPLOAD_POST_API_KEY</code>, <code>UPLOAD_POST_USER</code> (=default).</li><li>Backup ke liye (optional): <code>GROQ_API_KEY</code>, <code>PEXELS_API_KEY</code>, <code>ZERNIO_API_KEY</code>, <code>BUNDLE_SOCIAL_API_KEY</code>.</li><li>Settings → General → Default branch = <code>auto-upload</code>.</li><li>Phone par GitHub app → repo → Actions → <b>Make Short and upload</b> → Run workflow (action: make / resume / refill).</li><li>Ya GitHub Pages se phone app: Settings → Pages → Branch <code>auto-upload</code>, folder <code>/docs</code> → Save. Phir wo link phone mein kholo aur 'Add to Home screen' karo.</li><li>Cloud har run ke baad topics, history aur adhure jobs <code>bot-data</code> branch mein save karta hai, isliye agla run shuru se nahi chalta.</li><li>Video Artifacts mein <b>video-and-logs</b> se milegi.</li></ol></div>
         <div class="card"><h2>Seedhe links</h2><div class="btns">
           <a class="btn sm" href="https://studio.youtube.com" target="_blank" rel="noopener">YouTube Studio</a>
           <a class="btn sm" href="https://www.instagram.com" target="_blank" rel="noopener">Instagram</a>
@@ -1312,9 +1333,18 @@ $("#nav").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){const 
 window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(h&&h!==page)go(h)});
 
 /* helpers */
+let lastBtn=null; const INFLIGHT=new Set();
+document.addEventListener("click",e=>{const b=e.target.closest("button,.btn"); if(b&&!b.closest("#dlg")) lastBtn={el:b,t:Date.now()}; },true);
 async function api(path,body){
-  const opt=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
-  const r=await fetch(path,opt); return r.json();
+  if(body===undefined){ const r=await fetch(path); return r.json(); }
+  const data=JSON.stringify(body), key=path+" "+data;
+  if(INFLIGHT.has(key)) return {ok:false,busy:true,error:"Ye kaam pehle se chal raha hai",message:"Ye kaam pehle se chal raha hai"};
+  INFLIGHT.add(key);
+  const el=lastBtn&&Date.now()-lastBtn.t<30000?lastBtn.el:null; lastBtn=null;
+  if(el){ el.classList.add("busy"); el.setAttribute("aria-busy","true"); }
+  try{ const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:data}); return await r.json(); }
+  catch(e){ const msg="Panel se jawab nahi aaya. App band to nahi ho gaya? Dobara kholo."; toast(msg,"bad"); return {ok:false,error:msg,message:msg}; }
+  finally{ INFLIGHT.delete(key); if(el){ el.classList.remove("busy"); el.removeAttribute("aria-busy"); } }
 }
 function toast(msg,kind=""){const t=document.createElement("div");t.className="toast "+kind;t.textContent=msg;$("#toasts").append(t);setTimeout(()=>t.remove(),kind==="bad"?7000:3800)}
 function ask(title,text,yes="Haan"){return new Promise(res=>{const d=$("#dlg");$("#dlgT").textContent=title;$("#dlgP").textContent=text;$("#dlgYes").textContent=yes;
@@ -1371,14 +1401,14 @@ function render(){ if(!S) return;
   if(page==="settings") renderSettings();
 }
 function renderChecklist(){
-  const k=S.settings.keys, s=S.settings; const items=[
-   [k.gemini,"Gemini key","Script aur topics ke liye",true],
-   [k.pixabay,"Pixabay key"+(k.pixabay>1?` (${k.pixabay})`:""),"Video clips ke liye",true],
-   [k.upload_post,"Upload-Post key","YouTube + Instagram upload ke liye",true],
-   [s.profile?1:0,"Profile: "+(s.profile||"khali"),"Upload-Post par jo profile naam hai",true],
+  const s=S.settings, k=s.keys, rd=s.ready||{}, um=s.upload_methods||[]; const items=[
+   [rd.llm,"AI key (script aur topics)",k.gemini_api_key?"Gemini set hai":"Gemini ya koi backup AI key",true],
+   [rd.clips,"Stock clips key","Pixabay, Pexels ya Coverr",true],
+   [rd.upload,"Upload ka raasta",um.length?um.join(" → "):"Zernio, Upload-Post, bundle.social, Postiz ya YouTube API",true],
    [s.platforms.length,"Platform: "+(s.platforms.map(p=>p==="youtube"?"YouTube":"Instagram").join(" + ")||"koi nahi"),"YouTube: "+({private:"Private",unlisted:"Unlisted",public:"Public"}[s.privacy]),true],
-   [k.groq||k.openrouter,"Backup AI (Groq/OpenRouter)","Gemini ki limit khatam ho to",false],
-   [k.coverr,"Backup clips (Coverr)","Pixabay fail ho to",false]];
+   [k.groq_api_key||k.openrouter_api_key||k.cloudflare_api_key||k.pollinations_api_key,"Backup AI","Gemini ki limit khatam ho to",false],
+   [(k.pixabay?1:0)+(k.pexels?1:0)+(k.coverr?1:0)>1,"Backup clips","Ek source fail ho to dusra",false],
+   [um.length>1,"Backup upload","Ek ki limit khatam ho to dusra",false]];
   $("#checklist").innerHTML=items.map(([ok,name,sub,req])=>`<div class="check"><span class="ic ${ok?"ok":req?"no":"opt"}">${ok?"✓":req?"✕":"–"}</span><div><b>${esc(name)}</b><small>${esc(sub)}</small></div>${ok?"":`<a href="#settings" data-go="settings">${req?"Bharo":"Jodo (optional)"}</a>`}</div>`).join("");
 }
 function renderLast(){
@@ -1434,32 +1464,54 @@ function adviceFor(r){ const t=(r.reason||"").toLowerCase();
   if(/youtube/.test(t)) return "YouTube ko Upload-Post mein dobara Connect karo, phir Sirf dobara upload dabao.";
   if(r.status==="VIDEO_FAILED") return "Video nahi bani. Zyada tar baar khud retry ho jata hai; keys aur internet check karo.";
   return "Wajah upar likhi hai. Samajh na aaye to screenshot bhejo (keys chhupa kar)."; }
-const KEYS=[["gemini","gemini_api_key","Gemini API key","Script aur topics (zaroori)",false],["pixabay","pixabay","Pixabay API key","Video clips (zaroori). Kai keys ho to comma se alag karo",true],
- ["upload_post","upload_post_api_key","Upload-Post API key","Upload ke liye (zaroori)",false],["groq","groq_api_key","Groq key (backup)","Gemini limit khatam ho to (optional)",false],
- ["openrouter","openrouter_api_key","OpenRouter key (backup)","2nd backup (optional)",false],["coverr","coverr","Coverr key (backup clips)","Pixabay fail ho to (optional)",true]];
+const KEYS=[
+ ["keyRows","gemini_api_key","Gemini API key","Script aur topics"],["keyRows","pixabay","Pixabay API key","Video clips. Kai keys ho to comma se alag karo"],
+ ["backupRows","groq_api_key","Groq key","Script AI backup"],["backupRows","openrouter_api_key","OpenRouter key","Script AI backup"],
+ ["backupRows","cloudflare_api_key","Cloudflare API token","Workers AI (sirf Shorts)"],["backupRows","cloudflare_account_id","Cloudflare Account ID","Token ke saath zaroori",1],
+ ["backupRows","pollinations_api_key","Pollinations key","Script AI backup"],["backupRows","pexels","Pexels key","Clips backup"],["backupRows","coverr","Coverr key","Clips backup"],
+ ["backupRows","youtube_api_key","YouTube Data API key","Trending page ke liye"],["backupRows","azure_speech_key","Azure Speech key","Awaaz backup"],
+ ["backupRows","azure_speech_region","Azure region","Jaise centralindia",1],["backupRows","elevenlabs_api_key","ElevenLabs key","Awaaz backup (free plan commercial nahi)"],
+ ["backupRows","auto_elevenlabs_voice_id","ElevenLabs voice ID","Key ke saath zaroori",1],
+ ["uploadRows","zernio_api_key","Zernio API key","YouTube + Instagram (free: 2 accounts)"],["uploadRows","upload_post_api_key","Upload-Post API key","YouTube + Instagram (free: 10/mahina)"],
+ ["uploadRows","bundle_social_api_key","bundle.social API key","YouTube + Instagram (free: 20/mahina)"],["uploadRows","bundle_social_team_id","bundle.social Team ID","Ek se zyada team ho to",1],
+ ["uploadRows","postiz_api_key","Postiz API key","YouTube (paid cloud ya khud host)"],["uploadRows","postiz_url","Postiz URL","Sirf khud host kiya ho to",1],
+ ["uploadRows","youtube_client_id","YouTube Client ID","YouTube API ke liye",1],["uploadRows","youtube_client_secret","YouTube Client Secret","YouTube API ke liye"]];
 let keyRowsBuilt=false;
 function renderSettings(){
   if(!keyRowsBuilt){ keyRowsBuilt=true;
-    $("#keyRows").innerHTML=KEYS.map(([id,field,name,sub])=>`<div class="keyrow"><div><b>${name}</b><small>${sub}</small></div><input class="in key" data-field="${field}" type="password" autocomplete="new-password" placeholder="Naya key yahan paste karo"><span class="badge info" id="kb-${id}">-</span></div>`).join("");
+    for(const box of ["keyRows","backupRows","uploadRows"]) $("#"+box).innerHTML=KEYS.filter(k=>k[0]===box).map(([,field,name,sub,plain])=>`<div class="keyrow"><div><b>${name}</b><small>${sub}</small></div><input class="in key" data-field="${field}" type="${plain?"text":"password"}" autocomplete="new-password" spellcheck="false" aria-label="${name}" placeholder="Naya yahan paste karo"><span class="badge info" id="kb-${field}">-</span></div>`).join("");
     $$("#page-settings input,#page-settings .seg button").forEach(el=>el.addEventListener("input",()=>dirty.settings=true));
   }
   const s=S.settings;
-  for(const [id] of KEYS){ const n=s.keys[id], b=$("#kb-"+id); b.textContent=n?(n>1?`Set hai (${n})`:"Set hai"):"Khali"; b.className="badge "+(n?"ok":"info"); }
-  if(!dirty.settings){ $("#setProfile").value=s.profile; $("#pfYoutube").checked=s.platforms.includes("youtube"); $("#pfInstagram").checked=s.platforms.includes("instagram"); $("#setThumb").checked=!!s.thumbnail; privacy=s.privacy; }
+  for(const [,field] of KEYS){ const n=s.keys[field], b=$("#kb-"+field); b.textContent=n?(n>1?`Set hai (${n})`:"Set hai"):"Khali"; b.className="badge "+(n?"ok":"info"); }
+  if(!dirty.settings){ $("#setProfile").value=s.profile; $("#pfYoutube").checked=s.platforms.includes("youtube"); $("#pfInstagram").checked=s.platforms.includes("instagram"); $("#setThumb").checked=!!s.thumbnail; $("#ytAudited").checked=!!s.youtube_audited; privacy=s.privacy; }
+  $("#ytStat").textContent=s.youtube_connected?"Connected":"Connected nahi"; $("#ytStat").className="badge "+(s.youtube_connected?"ok":"info");
+  $("#ytDisconnect").hidden=!s.youtube_connected; if(s.youtube_connected) $("#ytLink").hidden=true;
   $$("#privSeg button").forEach(b=>b.classList.toggle("on",b.dataset.p===privacy));
   $("#rootPath").textContent=S.root; $("#diskFree").textContent=S.disk_gb==null?"?":S.disk_gb+" GB";
   $("#mkShortcut").disabled=!S.windows; $("#schedOn").disabled=!S.windows; $("#schedOff").disabled=!S.windows;
 }
-const STAT={"Active":"ok","Backup Active":"ok","Available":"info","Rate Limited":"warn","Limit Reached":"warn","Temporarily Unavailable":"fail","Authentication Required":"fail"};
+const STAT={"Active":"ok","Available":"info","Rate Limited":"warn","Limit Reached":"warn","Temporarily Unavailable":"fail","Authentication Required":"fail"};
+function toolSub(r){ return [r.quota,r.note,r.ms!=null?"Jawab "+(r.ms/1000).toFixed(1)+"s mein":"",r.last_ok?"Aakhri success: "+r.last_ok:"",r.rest_until?"Dobara try: "+r.rest_until:"",r.last_error?"Aakhri error: "+r.last_error:""].filter(Boolean).map(esc).join(" · ")||"Abhi use nahi hua"; }
 async function loadTools(){ try{ const t=await api("/api/tools");
-  $("#toolChains").innerHTML=t.chains.map(c=>`<h2 style="margin:16px 0 8px;font-size:14px;color:var(--ink2)">${esc(c.title)}</h2>${c.rows.map(r=>`<div class="check"><div style="flex:1;min-width:0"><b>${esc(r.name)}</b> <span class="badge info">${r.role}</span> <span class="badge info">${r.cost}</span><small>${r.last_ok?"Last success: "+esc(r.last_ok):"No run yet"}${r.last_error?" · Last error: "+esc(r.last_error):""}</small></div><span class="badge ${STAT[r.status]||"info"}">${r.status}</span></div>`).join("")}${c.note?`<div class="hint">${esc(c.note)}</div>`:""}`).join("");
-  $("#toolChanges").innerHTML=t.changes.length?t.changes.map(e=>`<div class="check"><span class="ic ${e.status==="switched"?"opt":"no"}">${e.status==="switched"?"⇄":"!"}</span><div><b>${esc(e.tool)}</b><small>${esc(e.t)} · ${esc(e.detail)}</small></div></div>`).join(""):'<div class="empty"><b>Nothing yet</b>Switches and errors will be listed here.</div>'; }catch(e){} }
+  $("#toolChains").innerHTML=t.error?`<div class="hint">${esc(t.error)}</div>`:t.chains.map(c=>`<h2 style="margin:16px 0 8px;font-size:14px;color:var(--ink2)">${esc(c.title)}</h2>${c.rows.map(r=>`<div class="check"><div style="flex:1;min-width:0;overflow-wrap:anywhere"><b>${esc(r.name)}</b> <span class="badge info">${esc(r.cost)}</span><small>${toolSub(r)}</small></div><span class="badge ${STAT[r.status]||"info"}">${esc(r.status)}</span></div>`).join("")}${c.note?`<div class="hint">${esc(c.note)}</div>`:""}`).join("");
+  $("#toolChanges").innerHTML=t.changes.length?t.changes.map(e=>`<div class="check"><span class="ic ${e.status==="error"?"no":"opt"}">${e.status==="error"?"!":"⇄"}</span><div style="min-width:0;overflow-wrap:anywhere"><b>${esc(e.tool)}</b><small>${esc(e.t)} · ${esc(e.detail)}</small></div></div>`).join(""):'<div class="empty"><b>Abhi kuch nahi</b>Switch aur error yahan dikhenge.</div>'; }catch(e){ $("#toolChains").innerHTML='<div class="hint">Tool status load nahi hua. Refresh dabao.</div>'; } }
+$("#toolRefresh").onclick=async()=>{ await loadTools(); toast("Status taaza ho gaya","ok"); };
+$("#toolCheck").onclick=async()=>{ $("#toolCheckOut").textContent="Check ho raha hai, thoda ruko...";
+  const r=await api("/api/tools/check",{});
+  if(!r.ok){ $("#toolCheckOut").textContent="Check nahi hua: "+(r.error||""); return; }
+  $("#toolCheckOut").innerHTML=r.results.length?r.results.map(x=>`<div>${x.ok?"✓":"✕"} <b>${esc(x.name)}</b> · ${x.ms} ms${x.remaining?" · baaki: "+esc(x.remaining):""}${x.error?" · "+esc(x.error):""}</div>`).join(""):"Kisi tool ki key nahi bhari. Settings mein bharo.";
+  loadTools(); };
+$("#ytConnect").onclick=async()=>{ const r=await api("/api/youtube/connect",{});
+  if(!r.ok){ toast(r.error||"Nahi hua","bad"); return; }
+  $("#ytLink").href=r.url; $("#ytLink").hidden=false; toast(r.opened?"Browser mein Google page khula hai, wahan Allow karo":"Neeche wala Google permission button dabao","ok"); };
+$("#ytDisconnect").onclick=async()=>{ if(!await ask("YouTube API hataein?","Is computer se YouTube API ka connection hat jayega.","Haan, hatao")) return; const r=await api("/api/youtube/disconnect",{}); toast(r.ok?"Hata diya":"Nahi hua",r.ok?"ok":"bad"); tick(); };
 async function loadSchedule(){ try{ const r=await api("/api/schedule");
   $("#schedStat").textContent=!r.supported?"Ye sirf Windows par chalta hai":r.active?("Chalu hai"+(r.next?" · agla: "+r.next:"")):"Band hai"; }catch(e){} }
 
 /* actions */
 async function run(action){ const r=await api("/api/run",{action}); if(!r.ok) toast(r.message||"Shuru nahi hua","bad"); else{ toast(action==="make"?"Video banana shuru":"Shuru ho gaya","ok"); if(action!=="refill") go("run"); } tick(); }
-$("#btnMake").onclick=$("#btnMake2").onclick=()=>{ if(!S){ toast("Panel ka data abhi load nahi hua. Upar laal wala message padho.","bad"); return; } const k=S.settings.keys; const miss=[!k.gemini&&"Gemini key",!k.pixabay&&"Pixabay key",!k.upload_post&&"Upload-Post key",!S.settings.profile&&"profile naam"].filter(Boolean);
+$("#btnMake").onclick=$("#btnMake2").onclick=()=>{ if(!S){ toast("Panel ka data abhi load nahi hua. Upar laal wala message padho.","bad"); return; } const rd=S.settings.ready||{}; const miss=[!rd.llm&&"AI key (Gemini ya Groq)",!rd.clips&&"clips key (Pixabay ya Pexels)",!rd.upload&&"upload ka ek raasta"].filter(Boolean);
   if(miss.length){ toast("Pehle Settings mein bharo: "+miss.join(", "),"bad"); go("settings"); return; } run("make"); };
 $("#btnRe").onclick=$("#btnRe2").onclick=()=>run("reupload");
 $("#btnStop").onclick=$("#btnStop2").onclick=async()=>{ if(await ask("Kaam rok doge?","Abhi jo video ban rahi hai wo beech mein ruk jayegi.","Haan, roko")){ await api("/api/stop",{}); toast("Roka ja raha hai","ok"); tick(); } };
@@ -1468,7 +1520,7 @@ $("#copyLog").onclick=async()=>{ try{ await navigator.clipboard.writeText(S.run.
 $("#histFilter").onclick=e=>{const b=e.target.closest("button");if(!b)return;histFilter=b.dataset.f;$$("#histFilter button").forEach(x=>x.classList.toggle("on",x===b));renderHistory()};
 $("#histSearch").oninput=renderHistory;
 $("#topicsBox").oninput=()=>{dirty.topics=true;renderTopics()};
-$("#addTopic").onclick=()=>{ const v=$("#newTopic").value.trim(); if(!v) return; const box=$("#topicsBox"); if(!dirty.topics) box.value=S.topics.join("\n");
+$("#addTopic").onclick=()=>{ const v=$("#newTopic").value.trim(); if(!v){ toast("Pehle topic likho","bad"); $("#newTopic").focus(); return; } const box=$("#topicsBox"); if(!dirty.topics) box.value=S.topics.join("\n");
   const lines=box.value.split("\n").filter(t=>t.trim()); if(lines.includes(v)){ toast("Ye topic pehle se hai","bad"); return; } lines.push(v); box.value=lines.join("\n"); $("#newTopic").value=""; dirty.topics=true; renderTopics(); toast("Jud gaya. Save karna mat bhoolna","ok"); };
 $("#newTopic").onkeydown=e=>{ if(e.key==="Enter") $("#addTopic").click(); };
 $("#dedupe").onclick=()=>{ const box=$("#topicsBox"); const seen=new Set(); const out=box.value.split("\n").map(t=>t.trim()).filter(t=>t&&!seen.has(t)&&seen.add(t)); const removed=box.value.split("\n").filter(t=>t.trim()).length-out.length; box.value=out.join("\n"); dirty.topics=true; renderTopics(); toast(removed?`${removed} duplicate hataye`:"Koi duplicate nahi mila","ok"); };
@@ -1476,7 +1528,7 @@ $("#saveTopics").onclick=async()=>{ const r=await api("/api/topics",{text:$("#to
 $("#refill").onclick=async()=>{ if(dirty.topics){ toast("Pehle apne badlav Save karo","bad"); return; } toast("AI topics bana raha hai, 20-40 second lagenge...","ok"); const r=await api("/api/run",{action:"refill"}); if(!r.ok) toast(r.message||"Nahi hua","bad"); tick(); };
 $("#privSeg").onclick=e=>{const b=e.target.closest("button");if(!b)return;privacy=b.dataset.p;dirty.settings=true;renderSettings()};
 $("#saveSettings").onclick=async()=>{
-  const body={profile:$("#setProfile").value.trim(),privacy,thumbnail:$("#setThumb").checked,platforms:[$("#pfYoutube").checked&&"youtube",$("#pfInstagram").checked&&"instagram"].filter(Boolean)};
+  const body={profile:$("#setProfile").value.trim(),privacy,thumbnail:$("#setThumb").checked,youtube_audited:$("#ytAudited").checked,platforms:[$("#pfYoutube").checked&&"youtube",$("#pfInstagram").checked&&"instagram"].filter(Boolean)};
   if(!body.platforms.length){ toast("Kam se kam ek platform chuno","bad"); return; }
   for(const el of $$(".key")) if(el.value.trim()) body[el.dataset.field]=el.value.trim();
   const long=Object.entries(body).find(([k,v])=>k==="profile"&&v.length>40); if(long){ toast("Profile naam bahut lamba hai. Kya aapne key yahan paste kar di?","bad"); return; }

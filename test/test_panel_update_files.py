@@ -56,6 +56,21 @@ class SeedFilesTest(unittest.TestCase):
             self.assertEqual(self.read(tmp, "studio/__init__.py"), "# old\n")
             self.assertEqual(self.run_in(tmp, panel.bootstrap_studio), [])
 
+    def test_new_upload_files_are_updated_and_the_updater_can_skip_itself(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            seen = self.run_in(tmp, lambda: panel.self_update(skip=("UPDATE.bat",)))
+            for name in ("studio/toolhub.py", "studio/uploaders.py", "studio/ytauth.py", "studio/health.py",
+                         "auto.py", "panel.py"):
+                self.assertIn(name, seen)
+            self.assertNotIn("UPDATE.bat", seen)
+            self.assertIn("UPDATE.bat", self.run_in(tmp, panel.self_update))
+
+    def test_update_bat_runs_the_same_updater_and_keeps_windows_line_endings(self):
+        with open(os.path.join(os.path.dirname(panel.__file__), "UPDATE.bat"), "rb") as f:
+            data = f.read()
+        self.assertIn(b"self_update(skip=('UPDATE.bat',))", data)
+        self.assertEqual(data.count(b"\n"), data.count(b"\r\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

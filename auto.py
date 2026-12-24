@@ -20,8 +20,9 @@ ERROR_LOG = os.path.join(ROOT, "error.log")
 # Fallback order. Optional keys go in config.toml (SETUP.bat asks for them).
 # Gemini free-tier quota is per model, so a second Gemini model is tried first.
 GEMINI_MODELS = ["gemini-3.5-flash", "gemini-3.1-flash-lite"]
-LLM_FALLBACKS = ["groq", "openrouter"]   # keys: groq_api_key, openrouter_api_key
-VIDEO_SOURCES = ["pixabay", "coverr"]    # keys: pixabay_api_keys (many), coverr_api_keys
+LLM_FALLBACKS = ["groq", "openrouter", "cloudflare", "pollinations"]   # keys: <name>_api_key
+CLOUDFLARE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+VIDEO_SOURCES = ["pixabay", "pexels", "coverr"]    # keys: <name>_api_keys (lists)
 STATE = {"video_source": "pixabay", "voice_index": 0}
 FONTS = os.path.join(ROOT, "resource", "fonts")
 VOICE = "hi-IN-MadhurNeural-Male"
@@ -148,7 +149,8 @@ def music_args():
 
 
 def voice_chain():
-    """Chosen voice first, then another free voice of the same language, then Gemini speech."""
+    """Chosen voice first, then another free voice of the same language, then Gemini speech,
+    then Azure Speech and ElevenLabs when their keys are set."""
     from app.config import config
 
     first = voice_choice()[0]
@@ -158,6 +160,12 @@ def voice_chain():
     chain = [first] + [v for v in alt if v != first]
     if config.app.get("gemini_api_key") and not first.startswith("gemini:"):
         chain.append("gemini:Puck-Upbeat")
+    azure = getattr(config, "azure", None) or {}
+    if azure.get("speech_key") and azure.get("speech_region") and "-V2" not in first:
+        chain.append("en-IN-NeerjaNeural-V2-Female" if english else "hi-IN-SwaraNeural-V2-Female")
+    eleven = str(config.app.get("auto_elevenlabs_voice_id") or "").strip()
+    if eleven and (getattr(config, "elevenlabs", None) or {}).get("api_key") and not first.startswith("elevenlabs:"):
+        chain.append(f"elevenlabs:{eleven}:Backup")
     return chain
 
 
@@ -234,6 +242,12 @@ def setup():
     print("Setup save ho gaya.")
 
 
+# config key = the GitHub secret of the same name in capitals
+CLOUD_KEYS = ["cloudflare_api_key", "cloudflare_account_id", "pollinations_api_key", "zernio_api_key",
+              "bundle_social_api_key", "bundle_social_team_id", "postiz_api_key", "postiz_url",
+              "youtube_client_id", "youtube_client_secret", "youtube_refresh_token", "auto_elevenlabs_voice_id"]
+
+
 def setup_from_env():
     """Cloud mode (GitHub Actions): build the settings from secret environment variables."""
     from app.config import config
@@ -249,6 +263,14 @@ def setup_from_env():
     app["groq_api_key"] = os.environ.get("GROQ_API_KEY", "").strip()
     app["openrouter_api_key"] = os.environ.get("OPENROUTER_API_KEY", "").strip()
     app["coverr_api_keys"] = split("COVERR_API_KEY")
+    app["pexels_api_keys"] = split("PEXELS_API_KEY")
+    for name in CLOUD_KEYS:
+        app[name] = os.environ.get(name.upper(), "").strip()
+    for section, names in (("azure", ("speech_key", "speech_region")), ("elevenlabs", ("api_key",))):
+        values = getattr(config, section, None)
+        if values is not None:
+            for name in names:
+                values[name] = os.environ.get(f"{section}_{name}".upper(), "").strip()
     app["video_source"] = "pixabay"
     app["subtitle_provider"] = "edge"
     app["upload_post_api_key"] = os.environ.get("UPLOAD_POST_API_KEY", "").strip()
@@ -258,6 +280,7 @@ def setup_from_env():
     app["auto_youtube_privacy"] = os.environ.get("YOUTUBE_PRIVACY", "private").strip() or "private"
     app["auto_platforms"] = split("PLATFORMS") or ["youtube", "instagram"]
     app["auto_thumbnail"] = os.environ.get("THUMBNAIL", "").strip().lower() in ("1", "true", "yes")
+    app["youtube_api_audited"] = os.environ.get("YOUTUBE_API_AUDITED", "").strip().lower() in ("1", "true", "yes")
     # Choices made in the phone app (Voice page). Empty = keep the default.
     voice = os.environ.get("AUTO_VOICE", "").strip()
     if re.fullmatch(r"[A-Za-z0-9:_-]{3,60}", voice):
@@ -354,6 +377,32 @@ UPLOADS = os.path.join(ROOT, "uploads.jsonl")
 LINK_RE = re.compile(r"https?://(?:www\.|m\.)?(youtube\.com|youtu\.be|instagram\.com)[^\s\"'<>)]*", re.I)
 
 
+def hub():
+    """The central tool manager. Optional: the video work never depends on it."""
+    try:
+        from studio import toolhub
+        return toolhub
+    except Exception:
+        return None
+
+
+def hub_id(tool):
+    if tool.startswith("voice:"):
+        name = tool[6:]
+        kind = ("gemini" if name.startswith("gemini:") else "elevenlabs" if name.startswith("elevenlabs:")
+                else "azure" if "-V2" in name else "edge")
+        return "voice:" + kind
+    return tool
+
+
+def resting(pid):
+    manager = hub()
+    try:
+        return bool(manager and manager.resting(hub_id(pid)))
+    except Exception:
+        return False
+
+
 def tool_event(tool, status, detail=""):
     """Record what each provider did (ok / error / switched) for the panel's Tools page."""
     try:
@@ -364,6 +413,12 @@ def tool_event(tool, status, detail=""):
             f.write("\n".join(lines + [line]) + "\n")
     except Exception:
         pass  # status keeping must never stop a video
+    manager = hub()
+    if manager and status in ("ok", "error") and not tool.startswith("upload:"):
+        try:
+            manager.record(hub_id(tool), status == "ok", redact(detail))
+        except Exception:
+            pass
 
 
 def find_links(obj, found=None):
@@ -462,7 +517,8 @@ def explain_upload_error(text):
         (("instagram", "business", "creator", "professional"),
          "Instagram account Creator ya Business hona chahiye. Settings > Account type se badlo."),
         (("limit", "quota", "plan", "upgrade"),
-         "Upload-Post ki free limit khatam. Agle mahine tak ruko ya plan dekho."),
+         "Upload service ki free limit khatam. Settings mein dusra upload method (Zernio, bundle.social, "
+         "YouTube API) jodo, wo apne aap use hoga."),
         (("title", "too long", "caption"),
          "Title ya caption mein dikkat. Chhota topic rakho."),
         (("unauthorized", "invalid api", "apikey", "api key"),
@@ -498,13 +554,41 @@ def _clean_list(value):
     return [str(x).strip() for x in items if str(x or "").strip()]
 
 
+def llm_ready(provider, app):
+    """A backup script AI can be used when its key (and account id) is set."""
+    if not _clean_list(app.get(f"{provider}_api_key")):
+        return False
+    if provider == "cloudflare":
+        # Its default output is short, so long scripts are not sent there.
+        return bool(_clean_list(app.get("cloudflare_account_id"))) and not is_long()
+    return True
+
+
+def use_llm(provider, app):
+    app["llm_provider"] = provider
+    if provider == "cloudflare" and not app.get("cloudflare_model_name"):
+        app["cloudflare_model_name"] = CLOUDFLARE_MODEL
+
+
 def reset_to_primary():
-    """Every run starts again from the main providers, so quotas that reset are used."""
+    """Every run starts again from the main providers, so quotas that reset are used.
+    A provider that just hit its limit is skipped while another one is ready."""
     from app.config import config
 
-    config.app["llm_provider"] = "gemini"
-    config.app["gemini_model_name"] = GEMINI_MODELS[0]
-    STATE["video_source"] = VIDEO_SOURCES[0]
+    app = config.app
+    app["llm_provider"] = "gemini"
+    app["gemini_model_name"] = GEMINI_MODELS[0]
+    if not app.get("gemini_api_key") or resting("llm:" + GEMINI_MODELS[0]):
+        if app.get("gemini_api_key") and not resting("llm:" + GEMINI_MODELS[1]):
+            app["gemini_model_name"] = GEMINI_MODELS[1]
+        else:
+            ready = [p for p in LLM_FALLBACKS if llm_ready(p, app)]
+            fresh = [p for p in ready if not resting("llm:" + p)]
+            if fresh or (ready and not app.get("gemini_api_key")):
+                use_llm((fresh or ready)[0], app)
+    sources = [v for v in VIDEO_SOURCES if _clean_list(app.get(f"{v}_api_keys"))]
+    fresh = [v for v in sources if not resting("clips:" + v)]
+    STATE["video_source"] = (fresh or sources or VIDEO_SOURCES)[0]
     STATE["voice_index"] = 0
     config.save_config()
 
@@ -516,13 +600,13 @@ def switch_to_fallback(error_text):
     low = str(error_text).lower()
     app = config.app
     if any(k in low for k in ("edge_tts", "edge-tts", "tts", "voice", "audio file", "no audio")) and not any(
-            k in low for k in ("pixabay", "coverr", "gemini api", "resource_exhausted")):
+            k in low for k in ("pixabay", "pexels", "coverr", "gemini api", "resource_exhausted")):
         chain = voice_chain()
         if STATE["voice_index"] + 1 < len(chain):
             STATE["voice_index"] += 1
             return f"Voice badal kar {chain[STATE['voice_index']]} ki."
         return ""
-    if "pixabay" in low or "coverr" in low or "material" in low or "no videos" in low:
+    if any(k in low for k in ("pixabay", "pexels", "coverr", "material", "no videos")):
         for source in VIDEO_SOURCES[VIDEO_SOURCES.index(STATE["video_source"]) + 1:]:
             if _clean_list(app.get(f"{source}_api_keys")):
                 STATE["video_source"] = source
@@ -540,8 +624,8 @@ def switch_to_fallback(error_text):
     else:
         order = LLM_FALLBACKS[LLM_FALLBACKS.index(current) + 1:] if current in LLM_FALLBACKS else []
     for provider in order:
-        if _clean_list(app.get(f"{provider}_api_key")):
-            app["llm_provider"] = provider
+        if llm_ready(provider, app):
+            use_llm(provider, app)
             config.save_config()
             return f"Script ke liye {provider} par switch kiya."
     return ""
@@ -557,7 +641,7 @@ def current_llm():
 def error_tool(exc):
     """Which provider an error belongs to: the clips source, the voice, or the script AI."""
     low = str(exc).lower()
-    if any(k in low for k in ("pixabay", "coverr", "no videos", "material")):
+    if any(k in low for k in ("pixabay", "pexels", "coverr", "no videos", "material")):
         return "clips:" + STATE["video_source"]
     if any(k in low for k in ("edge_tts", "edge-tts", "tts", "audio", "voice")):
         return "voice:" + current_voice()
@@ -589,7 +673,7 @@ def with_retries(topic, attempts=3, job=None, script=None):
             switched = ""
             if any(k in str(exc).lower() for k in
                    ("429", "quota", "resource_exhausted", "rate limit", "api key", "api_key",
-                    "permission_denied", "unavailable", "high demand", "pixabay", "no videos", "materials",
+                    "permission_denied", "unavailable", "high demand", "pixabay", "pexels", "coverr", "no videos", "materials",
                     "edge_tts", "edge-tts", "tts", "voice", "audio")):
                 switched = switch_to_fallback(exc)
                 if switched:
@@ -856,23 +940,29 @@ def make_video(topic, job=None, script=None):
 
 
 def upload(video, topic, script, only_platforms=None):
+    """Send the video with the first upload method that works (see studio/uploaders.py)."""
     from app.config import config
-    from app.services.upload_post import upload_post_service
 
     title, caption, description = texts(topic, script)
     platforms = only_platforms or config.app.get(PROFILE["platform_key"], PROFILE["platforms"])
     thumb = os.path.join(os.path.dirname(video), "thumbnail.jpg")
-    extra_thumb = {"thumbnail_path": thumb} if config.app.get("auto_thumbnail") and os.path.isfile(thumb) else {}
-    return upload_post_service.upload_video(
-        video, caption, platforms=platforms,
-        youtube_extra={
-            **extra_thumb,
-            "youtube_title": title,
-            "youtube_description": description,
-            "privacyStatus": config.app.get("auto_youtube_privacy", "private"),
-            "tags": ["Hindi", "TechSamjho", "Tech"] if is_long() else ["Shorts", "Hindi", "TechSamjho"],
-        },
-    )
+    thumb = thumb if config.app.get("auto_thumbnail") and os.path.isfile(thumb) else ""
+    tags = ["Hindi", "TechSamjho", "Tech"] if is_long() else ["Shorts", "Hindi", "TechSamjho"]
+    privacy = config.app.get("auto_youtube_privacy", "private")
+    try:
+        from studio import uploaders
+    except Exception:
+        uploaders = None
+    if uploaders is None:  # an older install without the new file: Upload-Post only, as before
+        from app.services.upload_post import upload_post_service
+
+        return upload_post_service.upload_video(
+            video, caption, platforms=platforms,
+            youtube_extra={**({"thumbnail_path": thumb} if thumb else {}), "youtube_title": title,
+                           "youtube_description": description, "privacyStatus": privacy, "tags": tags})
+    meta = {"title": title, "caption": caption, "description": description, "privacy": privacy,
+            "tags": tags, "thumbnail": thumb, "long": is_long()}
+    return uploaders.run(config.app, video, meta, platforms, log=tool_event)
 
 
 def failed_platforms(text):
@@ -880,7 +970,16 @@ def failed_platforms(text):
     if not found:
         return None
     only = [re.sub(r"\s*\(.*?\)", "", x).strip().lower() for x in found.group(1).split(",")]
-    return [x for x in only if x] or None
+    return [x for x in only if x in ("youtube", "instagram")] or None
+
+
+def retry_platforms(text):
+    """Platforms still missing after a partial upload: failed ones plus unclear ones. Only call this once
+    nothing is pending (an unclear upload must first be confirmed on the Jobs page)."""
+    found = re.search(r"(?:^|\| )unclear: ([^|]+)", str(text))
+    unclear = [x.strip().lower() for x in found.group(1).split(",")] if found else []
+    only = (failed_platforms(text) or []) + [x for x in unclear if x in ("youtube", "instagram")]
+    return list(dict.fromkeys(only)) or None
 
 
 def guarded_upload(job, video, topic, script, only=None):
@@ -906,8 +1005,14 @@ def guarded_upload(job, video, topic, script, only=None):
     if result.get("success"):
         jobs_update(job, upload_state="success", status="uploaded", error="")
         jobs_event(job, "upload", "done", "Upload ho gaya")
+    elif result.get("unclear") or "unconfirmed" in str(result.get("error", "")).lower():
+        # It may be online already: stays "started" until the user confirms on the Jobs page.
+        result["unclear"] = True
+        jobs_update(job, status="needs_check", upload_note=redact(str(result.get("error")))[:600],
+                    error=redact(str(result.get("error")))[:300])
+        jobs_event(job, "upload", "unclear", result.get("error"))
     else:
-        jobs_update(job, upload_state="failed", status="failed", upload_note=redact(str(result.get("error")))[:400],
+        jobs_update(job, upload_state="failed", status="failed", upload_note=redact(str(result.get("error")))[:600],
                     error=redact(str(result.get("error")))[:300])
         jobs_event(job, "upload", "error", result.get("error"))
     return result
@@ -916,9 +1021,12 @@ def guarded_upload(job, video, topic, script, only=None):
 def finish_upload(job, video, topic, result):
     """History, links and tool status after an upload attempt (shared by every path)."""
     status = "UPLOADED" if result.get("success") else f"UPLOAD_FAILED: {result.get('error')}"
-    tool_event("upload:upload-post", "ok" if result.get("success") else "error",
-               "uploaded" if result.get("success") else str(result.get("error")))
-    links = find_links(result) if result.get("success") else {}
+    if "done" not in result:  # plain Upload-Post answer (the upload chain records its own events)
+        tool_event("upload:upload-post", "ok" if result.get("success") else "error",
+                   "uploaded" if result.get("success") else str(result.get("error")))
+        links = find_links(result) if result.get("success") else {}
+    else:
+        links = result.get("links") or {}
     if links:
         with open(UPLOADS, "a", encoding="utf-8") as f:
             f.write(json.dumps({"video": video, "topic": topic, "links": links, "kind": PROFILE["name"]},
@@ -994,11 +1102,16 @@ def upload_existing(task_id):
         return 1
     if not preflight():
         return 1
+    last = next((r[1] for r in reversed(rows) if len(r) >= 4 and task_id in r[2] and r[1].startswith("UPLOAD")), "")
+    if row and row.get("upload_state") == "started" or not row and ("unclear:" in last or "unconfirmed" in last):
+        print("Pichle upload ka nateeja pata nahi. Pehle YouTube/Instagram check karo, phir Jobs page par batao.")
+        return 1
+    only = retry_platforms(last)
     job = row["id"] if row else None
     if job and row.get("upload_state") == "failed":
         jobs_update(job, upload_state="none")  # the earlier attempt definitely failed
     print("##STEP upload", flush=True)
-    result = guarded_upload(job, video, topic, script)
+    result = guarded_upload(job, video, topic, script, only)
     status = finish_upload(job, video, topic, result)
     return 0 if status == "UPLOADED" else 1
 
@@ -1013,15 +1126,20 @@ def reupload():
     if not os.path.isfile(video):
         print("Video file nahi mili:", video)
         return 1
-    # If only some platforms failed, retry just those so nothing is posted twice.
-    only = failed_platforms(rows[-1][1])
-    if only:
-        print("Sirf ye platform dobara try honge:", ", ".join(only))
     mod = job_mod()
     row = mod.by_video(video) if mod else None
     job = row["id"] if row else None
-    if job:  # the user asked for this retry, so an earlier unclear attempt may be repeated
-        jobs_update(job, upload_state="none")
+    error = rows[-1][1]
+    if row and row.get("upload_state") == "started" or not row and ("unclear:" in error or "unconfirmed" in error):
+        print("Pichle upload ka nateeja pata nahi (video online ho sakti hai). Double post na ho isliye pehle "
+              "YouTube/Instagram check karo, phir Jobs page par batao.")
+        return 1
+    # If only some platforms failed, retry just those so nothing is posted twice.
+    only = retry_platforms(error)
+    if only:
+        print("Sirf ye platform dobara try honge:", ", ".join(only))
+    if job:
+        jobs_update(job, upload_state="none")  # that attempt is settled: failed, or confirmed not online
     result = guarded_upload(job, video, topic, (row or {}).get("script") or topic, only)
     status = finish_upload(job, video, topic, result)
     return 0 if status == "UPLOADED" else 1
@@ -1033,12 +1151,17 @@ def preflight():
 
     app = config.app
     missing = []
-    if not app.get("gemini_api_key"):
-        missing.append("Gemini key")
-    if not any(app.get("pixabay_api_keys") or []):
-        missing.append("Pixabay key")
-    if not app.get("upload_post_api_key") or not app.get("upload_post_username"):
-        missing.append("Upload-Post key/profile name")
+    if not app.get("gemini_api_key") and not any(llm_ready(p, app) for p in LLM_FALLBACKS):
+        missing.append("Gemini key (ya koi backup AI key)")
+    if not any(_clean_list(app.get(f"{v}_api_keys")) for v in VIDEO_SOURCES):
+        missing.append("Pixabay key (ya Pexels/Coverr)")
+    try:
+        from studio import uploaders
+        ready = bool(uploaders.configured_methods(app))
+    except Exception:
+        ready = bool(app.get("upload_post_api_key") and app.get("upload_post_username"))
+    if not ready:
+        missing.append("Upload method (Zernio, Upload-Post, bundle.social, Postiz ya YouTube API)")
     if missing:
         print("Ye cheezein khali hain:", ", ".join(missing), "-> Studio ke Settings mein bharo (ya SETUP.bat chalao).")
         return False
@@ -1143,7 +1266,7 @@ def main():
     # Drop the topic before uploading: an unclear upload result must never post twice.
     write_lines(TOPICS, [t for t in read_lines(TOPICS) if t != topic])
     print("##STEP upload", flush=True)
-    only = failed_platforms(rec.get("upload_note")) if rec and rec.get("upload_state") == "failed" else None
+    only = retry_platforms(rec.get("upload_note")) if rec and rec.get("upload_state") == "failed" else None
     result = guarded_upload(job, video, topic, script, only)
     if not result.get("success"):
         # Unclear upload results are never retried automatically: that could post twice.

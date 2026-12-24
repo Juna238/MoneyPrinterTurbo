@@ -238,7 +238,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const safe=u=>/^https?:\/\//i.test(String(u||""))?esc(u):"#";
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const rid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
-let token="", timer=null, busy=false, lastActive=null, lastLongActive=null, shortActive=false, longActive=false;
+let token="", timer=null, busy=false, lastActive=null, lastLongActive=null, shortActive=false, longActive=false, sentAt=0;
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
 try{ token=localStorage.getItem("ghtok")||""; }catch(e){}
 let opts=Object.assign({topic:"",ltopic:"",voice:"",rate:1,clips:[],music:"random",mvol:0.15},store.get("opts",{}));
@@ -333,12 +333,14 @@ async function loadRuns(){
 function summary(){ return `Topic: ${opts.topic||"list ka agla"}\nVoice: ${voiceName(opts.voice)}${Number(opts.rate)!==1?" ("+opts.rate+"x)":""}\nMusic: ${musicName()}\nClips: ${opts.clips.length?opts.clips.length+" chuni":"apne aap"}`; }
 const ASK={make:()=>"Naya video banega aur YouTube (private) + Instagram (turant public) par upload hoga.\n\n"+summary()+"\n\nChalu karein?",
   resume:()=>"Pichla adhura kaam usi jagah se aage chalega. Chalu karein?",refill:()=>"Naye topics ki list banegi (upload nahi hoga). Chalu karein?"};
+// A second tap must not start a second video. GitHub lists a new run a few seconds late, hence the pause.
+const working=()=>busy||shortActive||longActive||Date.now()-sentAt<45000;
 async function makeRun(action,extra){
-  if(longActive){ note($("#msg"),"Abhi long video ka kaam chal raha hai. Usse khatam hone do, phir bhejo.",true); return; }
+  if(working()){ note($("#msg"),"Ek kaam pehle se chal raha hai (ya abhi bheja gaya hai). Usse khatam hone do, phir bhejo.",true); return; }
   if(!confirm(ASK[action]())) return;
   busy=true; $("#go").disabled=true; note($("#msg"),"Bhej raha hoon...");
   const inputs={action}; if(action==="make"){ if(opts.topic) inputs.topic=opts.topic; if(opts.voice) inputs.voice=opts.voice; if(Number(opts.rate)!==1) inputs.rate=String(opts.rate); if(opts.clips.length) inputs.clips=opts.clips.map(c=>c.id).join(","); if(opts.music&&opts.music!=="random") inputs.music=opts.music; if(opts.music!=="none"&&Number(opts.mvol)!==0.15) inputs.music_volume=String(opts.mvol); }
-  try{ await dispatch(MAKE,inputs); note($("#msg"),"Shuru ho gaya ✓ Neeche 'Chal rahi hai' dikhega. 10-20 minute baad dekhna."); if(action==="make"&&opts.clips.length){ opts.clips=[]; opts.topic=""; saveOpts(); } setTimeout(loadRuns,3000); }
+  try{ await dispatch(MAKE,inputs); sentAt=Date.now(); note($("#msg"),"Shuru ho gaya ✓ Neeche 'Chal rahi hai' dikhega. 10-20 minute baad dekhna."); if(action==="make"&&opts.clips.length){ opts.clips=[]; opts.topic=""; saveOpts(); } setTimeout(loadRuns,3000); }
   catch(e){ note($("#msg"),e.message||"Internet ki dikkat. Dobara try karo.",true); }
   busy=false; loadRuns();
 }
@@ -357,11 +359,11 @@ async function loadLongRuns(){
 const LASK={make:()=>"Lambi video (16:9, lagbhag 7 minute) banegi aur sirf YouTube par upload hogi (private).\n\nTopic: "+(opts.ltopic||"long list ka agla")+"\nVoice: "+voiceName(opts.voice)+"\nMusic: "+musicName()+"\n\nCloud par 30-40 minute ya zyada lag sakte hain. Chalu karein?",
   resume:()=>"Pichla adhura long video ka kaam usi jagah se aage chalega. Chalu karein?",refill:()=>"Naye long-video topics ki list banegi (upload nahi hoga). Chalu karein?"};
 async function makeLong(action){
-  if(shortActive||longActive){ note($("#lmsg"),"Abhi ek kaam chal raha hai (Shorts ya long). Usse khatam hone do, phir bhejo.",true); return; }
+  if(working()){ note($("#lmsg"),"Ek kaam pehle se chal raha hai (ya abhi bheja gaya hai). Usse khatam hone do, phir bhejo.",true); return; }
   if(!confirm(LASK[action]())) return;
   busy=true; $("#lgo").disabled=true; $("#go").disabled=true; note($("#lmsg"),"Bhej raha hoon...");
   const inputs={action}; if(action==="make"){ if(opts.ltopic) inputs.topic=opts.ltopic; if(opts.voice) inputs.voice=opts.voice; if(Number(opts.rate)!==1) inputs.rate=String(opts.rate); if(opts.music&&opts.music!=="random") inputs.music=opts.music; if(opts.music!=="none"&&Number(opts.mvol)!==0.15) inputs.music_volume=String(opts.mvol); }
-  try{ await dispatch(LMAKE,inputs); note($("#lmsg"),"Shuru ho gaya ✓ Neeche 'Chal rahi hai' dikhega. 30-40 minute (ya zyada) baad dekhna."); if(action==="make"&&opts.ltopic){ opts.ltopic=""; saveOpts(); } setTimeout(loadRuns,3000); }
+  try{ await dispatch(LMAKE,inputs); sentAt=Date.now(); note($("#lmsg"),"Shuru ho gaya ✓ Neeche 'Chal rahi hai' dikhega. 30-40 minute (ya zyada) baad dekhna."); if(action==="make"&&opts.ltopic){ opts.ltopic=""; saveOpts(); } setTimeout(loadRuns,3000); }
   catch(e){ note($("#lmsg"),e.message||"Internet ki dikkat. Dobara try karo.",true); }
   busy=false; loadRuns();
 }

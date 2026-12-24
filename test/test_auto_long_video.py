@@ -76,7 +76,10 @@ class UploadTest(ProfileTestCase):
         with tempfile.TemporaryDirectory() as folder:
             video = os.path.join(folder, "upload.mp4")
             open(video, "wb").close()
-            with mock.patch.dict(config.app, app or {}), \
+            keys = {"upload_post_api_key": "k" * 12, "upload_post_username": "default",
+                    "upload_post_enabled": True}
+            with mock.patch.dict(config.app, {**keys, **(app or {})}), mock.patch.object(auto, "tool_event"), \
+                    mock.patch("studio.toolhub.record"), mock.patch("studio.toolhub.resting", return_value=""), \
                     mock.patch("app.services.upload_post.upload_post_service.upload_video",
                                return_value={"success": True}) as sent:
                 auto.upload(video, "विषय", "यह पूरी script है।")
