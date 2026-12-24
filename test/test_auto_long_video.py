@@ -126,7 +126,7 @@ class MakeVideoArgsTest(ProfileTestCase):
                 with open(os.path.join(root, "clip_picks.json"), "w") as f:
                     json.dump({"files": [clip], "enabled": True}, f)
             with mock.patch.object(auto, "ROOT", root), mock.patch.object(auto, "run_cli", fake_cli), \
-                    mock.patch.object(auto, "burn_captions") as burn, mock.patch.object(auto, "make_thumbnail") as thumb, \
+                    mock.patch.object(auto, "burn_captions"), mock.patch.object(auto, "make_thumbnail") as thumb, \
                     mock.patch.object(auto, "current_voice", return_value="hi-IN-MadhurNeural-Male"):
                 auto.make_video("विषय")
         return calls, thumb

@@ -51,7 +51,8 @@ class RetryBehaviourTest(unittest.TestCase):
         patches = [mock.patch.object(config, "save_config"), mock.patch.object(auto, "tool_event"),
                    mock.patch("time.sleep")]
         self.sleep = patches[2].start()
-        patches[0].start(); patches[1].start()
+        patches[0].start()
+        patches[1].start()
         self.addCleanup(mock.patch.stopall)
         config.app["llm_provider"] = "gemini"
         config.app["gemini_model_name"] = auto.GEMINI_MODELS[0]

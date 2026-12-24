@@ -258,6 +258,7 @@ async function readFile(path,asBlob){
 async function readJSON(path){ const t=await readFile(path); if(t==null) return null; try{ return JSON.parse(t); }catch(e){ return null; } }
 async function dispatchErr(r){
   let why=""; try{ why=(await r.json()).message||""; }catch(e){}
+  if(/actions has been disabled/i.test(why)) return "GitHub par is repo ke Actions band hain, isliye phone se kuch nahi chalega. GitHub ka email dekho, phir repo → Settings → Actions → General check karo. Tab tak PC wala app use karo.";
   if(r.status===401||r.status===403) return "Token ko Actions ki permission nahi hai. Naya token banao (Actions: Read and write).";
   if(r.status===404) return "Workflow nahi mila. Repo ki default branch main honi chahiye aur is token ko repo ki access.";
   if(r.status===422) return "GitHub ne ye request nahi li ("+why+"). Shayad workflow ka naya version abhi main par nahi hai.";
