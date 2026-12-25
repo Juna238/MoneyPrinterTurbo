@@ -24,6 +24,7 @@ LLM_FALLBACKS = ["groq", "openrouter", "cloudflare", "pollinations"]   # keys: <
 CLOUDFLARE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 VIDEO_SOURCES = ["pixabay", "pexels", "coverr"]    # keys: <name>_api_keys (lists)
 STATE = {"video_source": "pixabay", "voice_index": 0}
+SCENE_CLIP_SECONDS = 3  # Shorts change the picture this often, following the narration
 FONTS = os.path.join(ROOT, "resource", "fonts")
 VOICE = "hi-IN-MadhurNeural-Male"
 MODEL = "gemini-3.5-flash"
@@ -174,9 +175,9 @@ def current_voice():
     return chain[min(STATE["voice_index"], len(chain) - 1)]
 
 
-def script_rules():
+def script_rules(long=None):
     english = current_voice().startswith("en-")
-    if is_long():
+    if is_long() if long is None else long:
         return SCRIPT_RULES_LONG_EN if english else SCRIPT_RULES_LONG
     return SCRIPT_RULES_EN if english else SCRIPT_RULES
 
@@ -352,13 +353,17 @@ def summary_of(script, limit=700):
 
 
 def texts(topic, script):
+    """Title, Instagram caption and description: from the topic plan when there is one."""
+    plan = saved_plan(topic) or {}
+    head = plan.get("title") or topic
+    about = f"{plan['description']}\n\n" if plan.get("description") else ""
     if is_long():
-        return (topic[:100], topic,
-                f"{topic}\n\n{summary_of(script)}\n\n#TechSamjho #Hindi #Tech")
-    title = f"{topic[:90]} #Shorts"
+        return (head[:100], head,
+                f"{head}\n\n{about}{summary_of(script)}\n\n#TechSamjho #Hindi #Tech")
+    title = f"{head[:90]} #Shorts"
     # Upload-Post uses the main title as the Instagram caption.
-    caption = f"{topic}\n\n#Reels #Hindi #AI #TechTips #TechSamjho"
-    return title, caption, f"{script}\n\n#Shorts"
+    caption = f"{head}\n\n#Reels #Hindi #AI #TechTips #TechSamjho"
+    return title, caption, f"{about}{script}\n\n#Shorts"
 
 
 def write_pack(folder, topic, script):
@@ -441,10 +446,116 @@ def used_topics():
     return [line.split("\t")[-1] for line in read_lines(HISTORY) if "\t" in line]
 
 
-def refill_topics(count=30):
-    """Ask Gemini for new evergreen topics, skipping ones already used."""
+def llm_text(prompt):
+    """One answer from the script AI, moving to the next model or provider when one is out of quota."""
     from app.services.llm import _generate_response
 
+    reply = _generate_response(prompt)
+    for _ in range(4):
+        if isinstance(reply, str) and not reply.startswith("Error:"):
+            break
+        if not switch_to_fallback(reply):
+            break
+        reply = _generate_response(prompt)
+    if not isinstance(reply, str) or reply.startswith("Error:"):
+        raise RuntimeError(f"AI se jawab nahi mila: {reply}")
+    return reply
+
+
+def llm_configured():
+    from app.config import config
+
+    app = config.app
+    return bool(app.get("gemini_api_key")) or any(llm_ready(p, app) for p in LLM_FALLBACKS)
+
+
+def plan_mod():
+    """Topic plans and scene footage are optional: an older install without them works as before."""
+    try:
+        from studio import footage, topicplan
+        return topicplan, footage
+    except Exception:
+        return None, None
+
+
+def topic_plan(topic, long=None, force=False):
+    """The saved script and scene plan of a topic, written by the AI when there is none yet."""
+    plans, _ = plan_mod()
+    if not plans:
+        raise RuntimeError("Topic plan wali file nahi mili: app update karo")
+    long = is_long() if long is None else long
+    english = current_voice().startswith("en-")
+    plan = plans.get(topic, long)
+    if plan and not force and plan.get("english") == english:
+        return plan
+    if not llm_configured():
+        raise RuntimeError("AI key nahi hai: Settings mein Gemini key daalo")
+    before = os.environ.get("MPT_MAX_OUTPUT_TOKENS")
+    if long:
+        os.environ["MPT_MAX_OUTPUT_TOKENS"] = "32000"
+    try:
+        return plans.make(topic, long, llm_text, script_rules(long), english)
+    finally:
+        if before is None:
+            os.environ.pop("MPT_MAX_OUTPUT_TOKENS", None)
+        else:
+            os.environ["MPT_MAX_OUTPUT_TOKENS"] = before
+
+
+def saved_plan(topic):
+    plans, _ = plan_mod()
+    try:
+        return plans.get(topic, is_long()) if plans else None
+    except Exception:
+        return None
+
+
+def prepare_next_plan():
+    """Write the script of the next topic ahead of time, so it can be read before its video is made."""
+    topics = read_lines(TOPICS)
+    if not topics or not plan_mod()[0] or not llm_configured():
+        return
+    try:
+        topic_plan(topics[0])
+        print(f"Agle topic ki script taiyar hai (Topics page par dekho): {topics[0]}")
+    except Exception as exc:
+        print("Agle topic ki script abhi nahi bani:", redact(str(exc))[:200])
+
+
+def scene_footage(topic, script, srt, duration):
+    """Footage picked scene by scene, never repeating earlier videos. [] = use the old way."""
+    from app.config import config
+
+    plans, footage = plan_mod()
+    if not plans or config.app.get("auto_scene_footage") is False or not os.path.isfile(srt):
+        return []
+    try:
+        plan = saved_plan(topic)
+        same = plan and " ".join(plan["script"].split()) == " ".join(script.split())
+        if same:
+            scenes = plan["scenes"]
+        else:  # a script without a plan: one scene per sentence, search words from the AI
+            from studio import clips
+
+            parts = [p.strip() for p in re.split(r"(?<=[।.!?])\s+|\n+", script) if p.strip()]
+            terms, _ = clips.english_terms(topic, parts[:60])
+            scenes = [{"line": p, "search": [terms[i]] if i < len(terms) else []} for i, p in enumerate(parts)]
+        general = []
+        for scene in scenes:
+            for term in scene.get("search", [])[:1]:
+                if term not in general:
+                    general.append(term)
+        general = general[:5] or ["technology"]
+        return footage.collect(scenes, general, footage.subtitle_rows(srt), duration,
+                               PROFILE["aspect"] == "9:16", log=lambda text: print(text, flush=True))
+    except Exception as exc:
+        print("Scene wali footage nahi mili, purana tareeka:", redact(str(exc))[:200], flush=True)
+        tool_event("clips:scene", "error", str(exc))
+        return []
+
+
+def refill_topics(count=30):
+    """Ask Gemini for new evergreen topics, skipping ones already used."""
     used = used_topics()
     kind = ("long YouTube videos of about 7 minutes (a full explanation, a step by step guide, a "
             "comparison of free tools, or common mistakes and how to avoid them)" if is_long()
@@ -456,15 +567,10 @@ def refill_topics(count=30):
         "medical or money advice. One topic per line, nothing else.\n"
         "Do not repeat these:\n" + "\n".join(used[-300:])
     )
-    reply = _generate_response(prompt)
-    for _ in range(4):
-        if isinstance(reply, str) and not reply.startswith("Error:"):
-            break
-        if not switch_to_fallback(reply):
-            break
-        reply = _generate_response(prompt)
-    if not isinstance(reply, str) or reply.startswith("Error:"):
-        raise RuntimeError(f"Naye topics nahi bane: {reply}")
+    try:
+        reply = llm_text(prompt)
+    except RuntimeError as exc:
+        raise RuntimeError(f"Naye topics nahi bane: {exc}") from exc
     topics = []
     for line in reply.splitlines():
         topic = line.strip().lstrip("0123456789.)-*• ").strip()
@@ -857,6 +963,12 @@ def make_video(topic, job=None, script=None):
         fresh = True
         draft = str(uuid.uuid4())
         known = script or rec.get("script") or ""
+        if not known.strip() and plan_mod()[0] and llm_configured():
+            try:
+                known = topic_plan(topic)["script"]
+                print("Is topic ki script aur scene plan taiyar hai (Topics page par dekh sakte ho).", flush=True)
+            except Exception as exc:
+                print("Scene plan nahi bana, sirf script banegi:", redact(str(exc))[:200], flush=True)
         jobs_update(job, draft_id=draft, final_id="", voice=voice, stage="script")
         print("##STEP script", flush=True)
         if known.strip():
@@ -889,9 +1001,21 @@ def make_video(topic, job=None, script=None):
                 "--no-subtitle-enabled"] + music_args()
         if PROFILE["clip_seconds"]:
             args += ["--video-clip-duration", str(PROFILE["clip_seconds"])]
+        scene_picks = []
+        if not picks:
+            seconds = PROFILE["clip_seconds"] or SCENE_CLIP_SECONDS
+            scene_picks = scene_footage(topic, script_text, srt, seconds)
         if picks:
             print(f"Clip Finder ki {len(picks)} chuni hui clips use ho rahi hain.", flush=True)
+            if pick_data.get("mode") == "always":
+                print("Dhyan: Clip Finder 'har video' par laga hai, isliye yahi clips dobara aayengi.", flush=True)
             args += ["--video-source", "local", "--video-materials", ",".join(picks),
+                     "--video-concat-mode", "sequential"]
+        elif scene_picks:
+            print(f"Scene ke hisaab se {len(scene_picks)} alag clips chuni gayi.", flush=True)
+            if not PROFILE["clip_seconds"]:
+                args += ["--video-clip-duration", str(SCENE_CLIP_SECONDS)]
+            args += ["--video-source", "local", "--video-materials", ",".join(p["file"] for p in scene_picks),
                      "--video-concat-mode", "sequential"]
         else:
             args += ["--video-source", STATE["video_source"]]
@@ -907,6 +1031,11 @@ def make_video(topic, job=None, script=None):
         if not videos:
             raise RuntimeError("Video nahi bani")
         jobs_event(job, "video", "done", "Clips jud gayi")
+        if scene_picks:
+            try:
+                plan_mod()[1].mark_used(scene_picks, topic)
+            except Exception as exc:
+                print("Used clips ka record save nahi hua:", type(exc).__name__, flush=True)
         if picks and pick_data.get("mode", "once") == "once":
             try:
                 with open(os.path.join(ROOT, "clip_picks.json"), "w", encoding="utf-8") as f:
@@ -1182,6 +1311,7 @@ def refill_command():
         return 1
     write_lines(TOPICS, existing + fresh)
     print(f"{len(fresh)} naye topics jud gaye. Total ab {len(existing) + len(fresh)}.")
+    prepare_next_plan()
     return 0
 
 
@@ -1273,6 +1403,7 @@ def main():
         print("Upload fail. Video file safe hai, dobara upload ke liye UPLOAD_AGAIN ya Studio ka button dabao.")
     status = finish_upload(job, video, topic, result)
     print("Video file:", video)
+    prepare_next_plan()
     return 0 if status == "UPLOADED" else 1
 
 

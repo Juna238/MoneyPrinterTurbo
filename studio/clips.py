@@ -55,21 +55,23 @@ def normalize(hit, query_tokens):
     }
 
 
-def raw_search(query, page=1, per_page=12):
-    """One Pixabay search, cached for 24 hours. Raises with a readable message on failure."""
+def raw_search(query, page=1, per_page=12, api=API, extra=None):
+    """One Pixabay search (videos, or photos with api=...), cached for 24 hours. Raises with a readable message."""
     ks = keys()
     if not ks:
         raise ValueError("Pixabay key Settings mein daalo (free hai).")
     cache = common.load_json(cache_file(), {})
     now = time.time()
     cache = {k: v for k, v in cache.items() if now - v["t"] < CACHE_HOURS * 3600}
-    ck = hashlib.sha1(f"{query}|{page}|{per_page}".encode()).hexdigest()
+    kind = {"video_type": "film"} if api == API else dict(extra or {})
+    mark = "" if api == API else f"|{api}|{sorted(kind.items())}"
+    ck = hashlib.sha1(f"{query}|{page}|{per_page}{mark}".encode()).hexdigest()
     if ck in cache:
         return cache[ck]["data"]
     last = None
     for key in ks:
-        url = API + "?" + urllib.parse.urlencode({"key": key, "q": query[:100], "per_page": per_page, "page": page,
-                                                  "safesearch": "true", "video_type": "film"})
+        url = api + "?" + urllib.parse.urlencode({"key": key, "q": query[:100], "per_page": per_page, "page": page,
+                                                  "safesearch": "true", **kind})
         try:
             data = json.loads(common.http_get(url, timeout=20))
             cache[ck] = {"t": now, "data": data}

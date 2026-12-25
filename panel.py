@@ -33,7 +33,7 @@ RAW = "https://raw.githubusercontent.com/Juna238/MoneyPrinterTurbo/auto-upload/"
 STUDIO_FILES = ["studio/__init__.py", "studio/common.py", "studio/branding.py", "studio/voices.py",
                 "studio/trending.py", "studio/clips.py", "studio/analytics.py", "studio/jobs.py",
                 "studio/editor.py", "studio/longvideo.py", "studio/toolhub.py", "studio/uploaders.py",
-                "studio/ytauth.py", "studio/health.py", "studio/ui/long.html", "studio/ui/long.js",
+                "studio/ytauth.py", "studio/health.py", "studio/topicplan.py", "studio/footage.py", "studio/ui/long.html", "studio/ui/long.js",
                 "studio/ui/branding.html", "studio/ui/branding.js",
                 "studio/ui/voice.html", "studio/ui/voice.js", "studio/ui/trending.html", "studio/ui/trending.js",
                 "studio/ui/clips.html", "studio/ui/clips.js", "studio/ui/analytics.html", "studio/ui/analytics.js",
@@ -518,7 +518,7 @@ def load_studio():
     """Studio features live in the studio/ folder. If one is missing or broken the rest still work."""
     import importlib
     for name in ("branding", "voices", "trending", "clips", "analytics", "jobs", "editor", "longvideo",
-                 "ytauth", "health"):
+                 "ytauth", "health", "topicplan"):
         if not os.path.isfile(os.path.join(ROOT, "studio", name + ".py")):
             continue
         try:
@@ -1169,6 +1169,12 @@ dialog.player{max-width:430px;padding:12px}dialog.player video{width:100%;max-he
 
       <!-- TOPICS -->
       <section class="page" id="page-topics">
+        <div class="card" style="margin-bottom:14px">
+          <label class="f" for="planPick">Topic ki poori script aur scene plan</label>
+          <select class="in" id="planPick"></select>
+          <div class="btns" style="margin-top:10px"><button class="btn sm pri" id="planMake">Script banao</button><button class="btn sm" id="planCopy" hidden>Script copy karo</button></div>
+          <div id="planBox" style="margin-top:12px" aria-live="polite"></div>
+        </div>
         <div class="card">
           <div class="row" style="margin-bottom:12px">
             <div class="grow"><label class="f" for="newTopic">Naya topic jodo</label>
@@ -1260,7 +1266,7 @@ dialog.player{max-width:430px;padding:12px}dialog.player video{width:100%;max-he
           <details><summary>Upload fail: 400 Bad Request</summary><div class="body"><ul><li>Settings mein profile naam <code>default</code> hona chahiye (jo Upload-Post par dikhta hai).</li><li>Upload-Post par YouTube/Instagram us profile se Connect hone chahiye.</li><li>History mein us line ka laal reason aur peela salah padho.</li></ul></div></details>
           <details><summary>Instagram gaya par YouTube nahi gaya</summary><div class="body"><ul><li>Upload-Post dashboard kholo, upload history mein YouTube ke saamne error dikhega.</li><li>YouTube ko Upload-Post mein Disconnect karke dobara Connect karo (channel ka naam badla ho to zaroor).</li><li>Fir "Sirf dobara upload" dabao. Ye <b>sirf fail hua platform</b> dobara bhejta hai, Instagram par dobara post nahi hota.</li></ul></div></details>
           <details><summary>Gemini / API limit khatam (429, quota)</summary><div class="body">Free limit roz reset hoti hai. App pehle dusra Gemini model, phir Groq, OpenRouter, Cloudflare aur Pollinations try karta hai (jinki keys Settings mein hain). Backup keys daal do to kabhi nahi rukega.</div></details>
-          <details><summary>Clips topic se match nahi karte</summary><div class="body">Pixabay stock clips hain, isliye kabhi-kabhi ajeeb nikalte hain. Topic mein saaf English keyword (jaise "smartphone", "AI") rakho to clips behtar milte hain.</div></details>
+          <details><summary>Clips topic se match nahi karte</summary><div class="body">Har scene ke liye alag search hoti hai aur pehle lag chuki clips dobara nahi li jati. Phir bhi stock footage hai, isliye kabhi-kabhi ajeeb nikal sakti hai. Pexels key bhi daal do to choice badhti hai.</div></details>
           <details><summary>Panel khulta nahi / window band</summary><div class="body"><ul><li>Desktop wale <b>TechSamjho</b> icon par double-click karo, ya <code>APP.bat</code> chalao.</li><li>Pehle ek window pehle se khuli ho to wahi khulegi.</li></ul></div></details>
         </div>
         <div class="card"><h2>Computer band ho tab phone se chalana</h2><p class="sub">PC band hone par ye panel nahi chal sakta. Uske liye GitHub ka cloud workflow hai.</p>
@@ -1439,8 +1445,60 @@ function renderLog(sel){
 }
 function renderTopics(){
   const box=$("#topicsBox"); if(!dirty.topics&&document.activeElement!==box){ const v=S.topics.join("\n"); if(box.value!==v) box.value=v; }
+  const sig=S.topics.slice(0,30).join("\n")+"|"+S.run.running; if(sig!==planSig&&!planBusy){ planSig=sig; loadPlanList(); }
   const n=box.value.split("\n").filter(t=>t.trim()).length; $("#topicCount").textContent=n+" topics"; $("#topicDirty").textContent=dirty.topics?"● Save nahi hua":"";
 }
+// ---- topic script and scene plan ----
+let planSig="", planNow=null, planBusy="", planSeq=0; const planTried=new Set();
+const planSel=()=>{ const v=$("#planPick").value; return v?{long:v[0]==="1",topic:v.slice(2)}:null; };
+async function loadPlanList(){
+  let r; try{ r=await api("/api/plan"); }catch(e){ return; }
+  const sel=$("#planPick"), keep=sel.value;
+  if(!r.ok){ $("#planBox").innerHTML='<p class="muted">Ye feature abhi load nahi hua. Settings mein "Naya version download karo" dabao aur app dobara kholo.</p>'; return; }
+  const group=(label,list,flag)=>list.length?`<optgroup label="${label}">${list.map((t,i)=>`<option value="${flag}:${esc(t)}">${i===0?"Agla: ":""}${esc(t)}</option>`).join("")}</optgroup>`:"";
+  sel.innerHTML=group("Shorts",r.short,0)+group("Lambi video",r.long,1);
+  if([...sel.options].some(o=>o.value===keep)) sel.value=keep;
+  await showPlan();
+}
+async function showPlan(){
+  const c=planSel(); if(!c){ planNow=null; drawPlan(null); return; }
+  const seq=++planSeq;
+  const r=await api(`/api/plan?long=${c.long?1:0}&topic=${encodeURIComponent(c.topic)}`);
+  if(seq!==planSeq) return;
+  planNow=r.plan||null; drawPlan(c);
+  // the next Short gets its script by itself; other topics only when asked
+  if(!planNow&&$("#planPick").selectedIndex===0&&!planTried.has(c.topic)&&S&&S.settings&&!S.run.running) makePlan(false);
+}
+async function makePlan(force){
+  const c=planSel(); if(!c||planBusy) return;
+  planTried.add(c.topic); planBusy=c.topic; drawPlan(c);
+  const r=await api("/api/plan/make",{topic:c.topic,long:c.long,force});
+  planBusy="";
+  const now=planSel(); if(!now||now.topic!==c.topic||now.long!==c.long){ showPlan(); return; }
+  if(r.ok){ planNow=r.plan; drawPlan(now); } else { drawPlan(now); $("#planBox").insertAdjacentHTML("afterbegin",`<p class="badge fail" style="white-space:normal">${esc(r.error||"Script nahi bani")}</p>`); }
+}
+function drawPlan(c){
+  const box=$("#planBox"), make=$("#planMake"), p=planNow;
+  make.disabled=!c||!!planBusy; make.textContent=planBusy?"Script ban rahi hai...":p?"Nayi script banao":"Script banao";
+  $("#planCopy").hidden=!p;
+  if(!c){ box.innerHTML='<p class="muted">List mein koi topic nahi hai.</p>'; return; }
+  if(!p){ box.innerHTML=`<p class="muted">${planBusy===c.topic?"AI script aur scenes likh raha hai, 20-60 second lagenge...":'Is topic ki script abhi nahi bani. "Script banao" dabao.'}</p>`; return; }
+  const dur=n=>n>=90?`${Math.round(n/60)} minute`:`${n} second`;
+  const clock=n=>`${Math.floor(n/60)}:${String(Math.round(n%60)%60).padStart(2,"0")}`;
+  const row=(k,v)=>v?`<p style="margin:8px 0"><span class="muted">${k}</span><br>${esc(v)}</p>`:"";
+  let at=0;
+  const scenes=p.scenes.map((x,i)=>{ const start=at; at+=x.line.split(/\s+/).length/2.4;
+    return `<li style="margin:0 0 12px"><b>Scene ${i+1}</b> <span class="muted">~${clock(start)}</span><div>${esc(x.line)}</div>${x.visual?`<div class="muted">Dikhega: ${esc(x.visual)}</div>`:""}${x.search.length?`<div class="muted">Footage search: ${esc(x.search.join(", "))}</div>`:""}</li>`; }).join("");
+  box.innerHTML=row("Topic",p.topic)+row("Video title",p.title)+row("Description",p.description)
+    +row("Duration (andaaza)",`lagbhag ${dur(p.seconds)} · ${p.words} shabd`)+row("Target audience",p.audience)+row("Category",p.category)
+    +row("Voice style (sujhav)",p.voice_style)+row("Background music (sujhav)",p.music)
+    +`<p style="margin:14px 0 4px"><b>Complete script</b></p><p style="white-space:pre-wrap;margin:0;line-height:1.8">${esc(p.script)}</p>`
+    +`<p style="margin:16px 0 8px"><b>Scene-by-scene</b></p><ol style="margin:0;padding:0;list-style:none">${scenes}</ol>`
+    +'<p class="muted" style="margin-bottom:0">Video isi script se banegi. Awaaz aur music aapki Settings wale lagenge; upar ke do sujhav sirf salah hain.</p>';
+}
+$("#planPick").onchange=showPlan;
+$("#planMake").onclick=()=>makePlan(!!planNow);
+$("#planCopy").onclick=async()=>{ try{ await navigator.clipboard.writeText(planNow.script); toast("Script copy ho gayi","ok"); }catch(e){ toast("Copy nahi hui: script ko select karke copy karo","bad"); } };
 function linkBtns(l){ return Object.entries(l||{}).map(([k,v])=>`<a class="btn sm" href="${esc(v)}" target="_blank" rel="noopener">${k==="youtube"?"YouTube link":"Instagram link"}</a>`).join(""); }
 function renderVideos(){
   const g=$("#videoGrid"); const sig=S.videos.map(v=>v.id).join(",");
