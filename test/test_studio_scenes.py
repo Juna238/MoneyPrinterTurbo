@@ -208,6 +208,8 @@ class MakeVideoTest(TempRoot):
         mock.patch.object(auto, "run_cli", cli).start()
         for name in ("burn_captions", "make_thumbnail", "write_pack", "tool_event"):
             mock.patch.object(auto, name).start()
+        mock.patch.object(auto, "add_sound", side_effect=lambda folder, video, *a: (video, True, "")).start()
+        mock.patch.object(auto, "quality_check", return_value={"ok": True, "problems": []}).start()
         mock.patch.object(auto, "current_voice", return_value="hi-IN-MadhurNeural-Male").start()
         mock.patch.object(auto, "llm_configured", return_value=True).start()
         mock.patch.object(auto, "llm_text", return_value=answer()).start()

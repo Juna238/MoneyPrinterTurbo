@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import uuid
+import zlib
 from datetime import datetime
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -98,7 +99,7 @@ def voice_choice():
 
     a = config.app
     try:
-        return (a.get("auto_voice") or VOICE, float(a.get("auto_voice_rate") or 1.0),
+        return (a.get("auto_voice") or STATE.get("topic_voice") or VOICE, float(a.get("auto_voice_rate") or 1.0),
                 float(a.get("auto_voice_volume") or 1.0))
     except (TypeError, ValueError):
         return VOICE, 1.0, 1.0
@@ -357,13 +358,14 @@ def texts(topic, script):
     plan = saved_plan(topic) or {}
     head = plan.get("title") or topic
     about = f"{plan['description']}\n\n" if plan.get("description") else ""
+    extra = "".join(" #" + t.replace(" ", "") for t in (plan.get("tags") or [])[:5])
     if is_long():
         return (head[:100], head,
-                f"{head}\n\n{about}{summary_of(script)}\n\n#TechSamjho #Hindi #Tech")
+                f"{head}\n\n{about}{summary_of(script)}\n\n#TechSamjho #Hindi #Tech{extra}")
     title = f"{head[:90]} #Shorts"
     # Upload-Post uses the main title as the Instagram caption.
-    caption = f"{head}\n\n#Reels #Hindi #AI #TechTips #TechSamjho"
-    return title, caption, f"{about}{script}\n\n#Shorts"
+    caption = f"{head}\n\n#Reels #Hindi #AI #TechTips #TechSamjho{extra}"
+    return title, caption, f"{about}{script}\n\n#Shorts{extra}"
 
 
 def write_pack(folder, topic, script):
@@ -946,10 +948,79 @@ def valid_draft(draft):
     return script if script.strip() and os.path.isfile(srt) and os.path.getsize(srt) > 0 else ""
 
 
-def make_video(topic, job=None, script=None):
+def studio_part(name):
+    """A studio module, or None on an older install that does not have the file."""
+    try:
+        import importlib
+
+        return importlib.import_module("studio." + name)
+    except Exception:
+        return None
+
+
+def pick_voice(topic):
+    """Male or female by topic, so videos do not all sound the same. A voice saved in Voice Studio wins,
+    and the same topic always gets the same voice (a resumed video keeps its narration)."""
+    STATE["topic_voice"] = [VOICE, "hi-IN-SwaraNeural-Female"][zlib.crc32(topic.encode("utf-8")) % 2]
+
+
+def add_sound(folder, video_name, topic, picks, clip_seconds):
+    """Music and scene sounds under the voice. Returns (file for captions, ok, label of the music)."""
+    audio, qc = studio_part("audio"), studio_part("qc")
+    if not audio or not qc:
+        return video_name, True, ""
+    from app.config import config
+
+    mode, name, volume = music_choice()
+    try:
+        import imageio_ffmpeg
+
+        ffmpeg = os.environ.get("IMAGEIO_FFMPEG_EXE") or imageio_ffmpeg.get_ffmpeg_exe()
+        seconds = qc.probe(ffmpeg, os.path.join(folder, video_name))[2]
+        path, label = audio.choose_music(folder, mode, name, zlib.crc32(topic.encode("utf-8")))
+        times = audio.scene_changes(picks, clip_seconds) if config.app.get("auto_sfx", True) else []
+        effects = audio.make_whooshes(os.path.join(folder, "effects.wav"), times, seconds) if times else ""
+        if not path and not effects:
+            return video_name, True, ""
+        audio.mix(ffmpeg, folder, video_name, "mixed.mp4", seconds, path, volume, effects)
+        if label:
+            audio.remember(label)
+            print(f"Music: {label} (awaaz ke time apne aap dheema)", flush=True)
+        return "mixed.mp4", True, label
+    except Exception as exc:
+        print("Music mix nahi hua:", type(exc).__name__, redact(str(exc))[:200], flush=True)
+        tool_event("audio:music-mix", "error", str(exc))
+        return video_name, mode == "none", ""
+
+
+def quality_check(folder, source_name, srt, script, picks, captions_ok, music_ok):
+    """Check upload.mp4 and save qc.json. Returns the report (ok=True on an install without the module)."""
+    qc = studio_part("qc")
+    if not qc:
+        return {"ok": True, "problems": [], "warnings": []}
+    try:
+        import imageio_ffmpeg
+
+        ffmpeg = os.environ.get("IMAGEIO_FFMPEG_EXE") or imageio_ffmpeg.get_ffmpeg_exe()
+        report = qc.check(ffmpeg, os.path.join(folder, "upload.mp4"), os.path.join(folder, source_name), srt,
+                          script, PROFILE["size"], picks, captions_ok, music_ok)
+    except Exception as exc:
+        # A check that could not run must not pass the video.
+        report = {"ok": False, "problems": [f"Quality check chal nahi paya: {type(exc).__name__}"], "warnings": []}
+    qc.save(folder, report)
+    return report
+
+
+def qc_problems(video_path):
+    qc = studio_part("qc")
+    return qc.failed(os.path.dirname(video_path)) if qc and video_path else []
+
+
+def make_video(topic, job=None, script=None, fixing=False):
     """Script -> voice -> clips -> captions. With a job, finished steps are reused after a restart."""
     mod = job_mod() if job else None
     rec = (mod.get(job) if mod else None) or {}
+    pick_voice(topic)
     voice = current_voice()
     # Step 1: script, voice and caption timing.
     draft, script_text, fresh = rec.get("draft_id") or "", "", False
@@ -987,10 +1058,13 @@ def make_video(topic, job=None, script=None):
     srt = task_path(draft, "subtitle.srt")
     # Step 2: same script and voice, video without the app's captions.
     final = "" if fresh else (rec.get("final_id") or "")
+    if final and qc_problems(task_path(final, "upload.mp4")):
+        final = ""  # it did not pass last time: make it again instead of reusing it
     videos = glob.glob(task_path(final, "final-*.mp4")) if final else []
     # Clip Finder picks are made for Shorts (portrait), so long videos always choose their own clips.
     picks, pick_data = ([], {}) if is_long() else clip_picks()
     print("##STEP video", flush=True)
+    scene_picks, seconds = [], PROFILE["clip_seconds"] or SCENE_CLIP_SECONDS
     if videos:
         print("Pichli video clips mil gayi, wahi use ho rahi hain.", flush=True)
         jobs_event(job, "video", "reused", "Pichli video use hui")
@@ -998,12 +1072,12 @@ def make_video(topic, job=None, script=None):
         final = str(uuid.uuid4())
         jobs_update(job, final_id=final, stage="video")
         args = ["--video-subject", topic, "--video-script", script_text, "--video-aspect", PROFILE["aspect"],
-                "--no-subtitle-enabled"] + music_args()
+                "--no-subtitle-enabled"]
+        # Music is mixed afterwards (ducked under the voice). Older installs let the video engine do it.
+        args += ["--bgm-type", "none"] if studio_part("audio") else music_args()
         if PROFILE["clip_seconds"]:
             args += ["--video-clip-duration", str(PROFILE["clip_seconds"])]
-        scene_picks = []
         if not picks:
-            seconds = PROFILE["clip_seconds"] or SCENE_CLIP_SECONDS
             scene_picks = scene_footage(topic, script_text, srt, seconds)
         if picks:
             print(f"Clip Finder ki {len(picks)} chuni hui clips use ho rahi hain.", flush=True)
@@ -1031,6 +1105,11 @@ def make_video(topic, job=None, script=None):
         if not videos:
             raise RuntimeError("Video nahi bani")
         jobs_event(job, "video", "done", "Clips jud gayi")
+        try:
+            with open(task_path(final, "scenes.json"), "w", encoding="utf-8") as f:
+                json.dump(scene_picks, f, ensure_ascii=False)
+        except OSError:
+            pass
         if scene_picks:
             try:
                 plan_mod()[1].mark_used(scene_picks, topic)
@@ -1049,17 +1128,39 @@ def make_video(topic, job=None, script=None):
         print("Captions wali video pehle se taiyar hai.", flush=True)
     else:
         shutil.copy(srt, os.path.join(folder, "captions.srt"))
+        if not scene_picks:
+            try:
+                with open(os.path.join(folder, "scenes.json"), encoding="utf-8") as f:
+                    scene_picks = json.load(f)
+            except (OSError, ValueError):
+                pass
+        source = os.path.basename(videos[0])
+        sounded, music_ok, _ = add_sound(folder, source, topic, scene_picks, seconds)
+        captions_ok = True
         try:
-            burn_captions(folder, os.path.basename(videos[0]), "captions.srt", "upload.mp4")
+            burn_captions(folder, sounded, "captions.srt", "upload.mp4")
         except Exception as exc:
-            # Backup: a video without captions is better than no video.
+            # Backup: a video without captions can still be posted by hand.
             print(f"Captions nahi lag paye ({type(exc).__name__}). Backup: bina captions ki video banti hai.", flush=True)
             tool_event("captions:ffmpeg-ass", "error", str(exc))
-            burn_captions(folder, os.path.basename(videos[0]), "captions.srt", "upload.mp4", captions=False)
+            burn_captions(folder, sounded, "captions.srt", "upload.mp4", captions=False)
             tool_event("captions:no-captions-backup", "switched", "captions ke bina video banai")
             jobs_event(job, "captions", "switched", "Captions nahi lage, bina captions ki video")
+            captions_ok = False
         else:
             tool_event("captions:ffmpeg-ass", "ok", "captions lage")
+        print("##STEP check", flush=True)
+        report = quality_check(folder, source, srt, script_text, scene_picks, captions_ok, music_ok)
+        if not report["ok"]:
+            found = "; ".join(report["problems"])
+            jobs_event(job, "captions", "error", f"Quality check fail: {found}")
+            if not fixing:
+                print(f"Quality check fail: {found}. Ek baar dobara bana rahe hain...", flush=True)
+                jobs_update(job, final_id="", draft_id="", stage="script")
+                return make_video(topic, job=job, script=script_text, fixing=True)
+            print(f"Quality check phir fail: {found}. Ye video upload NAHI hogi.", flush=True)
+        else:
+            print("Quality check pass.", flush=True)
     # Long videos take the cover frame from the clip without captions, so no caption text shows in it.
     make_thumbnail(folder, os.path.basename(videos[0]) if is_long() else "upload.mp4", topic)
     write_pack(folder, topic, script_text)
@@ -1077,6 +1178,7 @@ def upload(video, topic, script, only_platforms=None):
     thumb = os.path.join(os.path.dirname(video), "thumbnail.jpg")
     thumb = thumb if config.app.get("auto_thumbnail") and os.path.isfile(thumb) else ""
     tags = ["Hindi", "TechSamjho", "Tech"] if is_long() else ["Shorts", "Hindi", "TechSamjho"]
+    tags = list(dict.fromkeys(tags + ((saved_plan(topic) or {}).get("tags") or [])))[:12]
     privacy = config.app.get("auto_youtube_privacy", "private")
     try:
         from studio import uploaders
@@ -1114,6 +1216,12 @@ def retry_platforms(text):
 def guarded_upload(job, video, topic, script, only=None):
     """Upload once. The intent is written down BEFORE sending, so a crash in between is never
     repeated automatically (that could post the same video twice)."""
+    problems = qc_problems(video)
+    if problems:
+        error = "Quality check fail, upload nahi kiya: " + "; ".join(problems)
+        jobs_update(job, status="failed", error=error[:300])
+        jobs_event(job, "upload", "error", error)
+        return {"success": False, "error": error, "done": [], "links": {}}
     mod = job_mod() if job else None
     if mod:
         rec = mod.get(job) or {}
@@ -1315,6 +1423,24 @@ def refill_command():
     return 0
 
 
+def trending_topic(mod):
+    """When switched on, put a fresh trending topic first. Never pushes aside an unfinished video."""
+    from app.config import config
+
+    if is_long() or not config.app.get("auto_trending"):
+        return
+    trending = studio_part("trending")
+    queued = read_lines(TOPICS)
+    if not trending or (mod and queued and mod.find_resumable(queued[0], source=PROFILE["job_source"])):
+        return
+    try:
+        found = trending.pick_best()
+    except Exception as exc:
+        found = {"ok": False, "error": type(exc).__name__}
+    print("Trending se topic chuna: " + found["topic"] if found.get("ok")
+          else f"Trending topic nahi chuna ({found.get('error')}), list wala use hoga.", flush=True)
+
+
 def main():
     os.chdir(ROOT)
     if sys.stdout is None or sys.stderr is None:
@@ -1349,6 +1475,8 @@ def main():
                       "check karo, phir Jobs page par batao. Ye dobara apne aap nahi bheja jayega.")
         except Exception:
             mod = None
+    if "--resume" not in sys.argv:
+        trending_topic(mod)
     topics = read_lines(TOPICS)
     rec = None
     if "--resume" in sys.argv:

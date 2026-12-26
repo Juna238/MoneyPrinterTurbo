@@ -33,7 +33,9 @@ RAW = "https://raw.githubusercontent.com/Juna238/MoneyPrinterTurbo/auto-upload/"
 STUDIO_FILES = ["studio/__init__.py", "studio/common.py", "studio/branding.py", "studio/voices.py",
                 "studio/trending.py", "studio/clips.py", "studio/analytics.py", "studio/jobs.py",
                 "studio/editor.py", "studio/longvideo.py", "studio/toolhub.py", "studio/uploaders.py",
-                "studio/ytauth.py", "studio/health.py", "studio/topicplan.py", "studio/footage.py", "studio/ui/long.html", "studio/ui/long.js",
+                "studio/ytauth.py", "studio/health.py", "studio/topicplan.py", "studio/footage.py",
+                "studio/audio.py", "studio/qc.py", "studio/dashboard.py", "studio/ui/dashboard.html", "studio/ui/dashboard.js",
+                "studio/ui/long.html", "studio/ui/long.js",
                 "studio/ui/branding.html", "studio/ui/branding.js",
                 "studio/ui/voice.html", "studio/ui/voice.js", "studio/ui/trending.html", "studio/ui/trending.js",
                 "studio/ui/clips.html", "studio/ui/clips.js", "studio/ui/analytics.html", "studio/ui/analytics.js",
@@ -518,7 +520,7 @@ def load_studio():
     """Studio features live in the studio/ folder. If one is missing or broken the rest still work."""
     import importlib
     for name in ("branding", "voices", "trending", "clips", "analytics", "jobs", "editor", "longvideo",
-                 "ytauth", "health", "topicplan"):
+                 "ytauth", "health", "topicplan", "dashboard"):
         if not os.path.isfile(os.path.join(ROOT, "studio", name + ".py")):
             continue
         try:
@@ -1318,7 +1320,7 @@ $("#themeBtn").onclick=()=>setTheme(document.documentElement.getAttribute("data-
 setTheme(document.documentElement.getAttribute("data-theme")==="dark"?"dark":"light");
 
 /* nav */
-const ORDER=["home","run","topics","long","trending","voice","clips","videos","editor","analytics","history","jobs","tools","settings","help"];
+const ORDER=["home","dashboard","run","topics","long","trending","voice","clips","videos","editor","analytics","history","jobs","tools","settings","help"];
 const HOOKS={};
 function buildNav(){
   PAGES.sort((a,b)=>ORDER.indexOf(a[0])-ORDER.indexOf(b[0]));

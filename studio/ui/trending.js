@@ -31,6 +31,12 @@
     catch(e){ $("#trUpdated").textContent="Trending nahi mila: "+(e.message||e); }
     loading=false; $("#trRefresh").disabled=false; $("#trRefresh").textContent="Abhi refresh karo"; }
   $("#trRefresh").onclick=()=>load(true);
+  $("#trBest").onclick=async()=>{ const b=$("#trBest"); b.disabled=true; b.textContent="Chun raha hai...";
+    try{ const r=await api("/api/trending/auto",{}); if(r.ok) toast("Topic chuna aur list ke sabse upar daala: "+r.topic,"ok"); else toast(r.error||"Nahi hua","bad"); }
+    catch(e){ toast(e.message||String(e),"bad"); }
+    b.disabled=false; b.textContent="Best topic khud chuno"; };
+  $("#trEvery").onchange=async e=>{ const r=await api("/api/trending/setting",{on:e.target.checked}); e.target.checked=r.on; toast(r.on?"On: agle Short se":"Off","ok"); };
+  api("/api/trending/setting").then(r=>{ $("#trEvery").checked=r.on; }).catch(()=>{});
   $("#trReg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return; $$("#trReg button").forEach(x=>x.classList.toggle("on",x===b)); reg=b.dataset.v; draw(); });
   $("#trSafe").onchange=e=>{ safe=e.target.checked; draw(); };
   $("#trList").addEventListener("click",async e=>{ const it=$("#trList")._items||[]; const v=e.target.closest("[data-tv]"),b=e.target.closest("[data-tb]"),u=e.target.closest("[data-tu]");

@@ -45,8 +45,8 @@ CATEGORIES = [
         ("voice:elevenlabs", "ElevenLabs (free plan commercial use ke liye nahi)", "free-tier",
          ["elevenlabs.api_key", "auto_elevenlabs_voice_id"], 10000, "month", "credits"),
     ]),
-    ("music", "5. Background music", "AI music APIs paid hain, isliye apne aap sirf free gaane lagte hain.", [
-        ("music:builtin", "App ke 29 gaane", "local", [], 0, "", ""),
+    ("music", "5. Background music", "AI music APIs paid hain, isliye apne aap aapke gaane ya app ka apna music lagta hai.", [
+        ("music:builtin", "App ka apna halka music", "local", [], 0, "", ""),
         ("music:own", "Aapke apne gaane (storage/bgm)", "local", [], 0, "", ""),
         ("music:none", "Bina music (aakhri backup)", "local", [], 0, "", ""),
         ("music:elevenlabs", "ElevenLabs Music", "paid", ["elevenlabs.api_key"], 0, "", ""),

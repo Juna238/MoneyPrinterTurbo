@@ -127,7 +127,9 @@ class MakeVideoArgsTest(ProfileTestCase):
                     json.dump({"files": [clip], "enabled": True}, f)
             with mock.patch.object(auto, "ROOT", root), mock.patch.object(auto, "run_cli", fake_cli), \
                     mock.patch.object(auto, "burn_captions"), mock.patch.object(auto, "make_thumbnail") as thumb, \
-                    mock.patch.object(auto, "current_voice", return_value="hi-IN-MadhurNeural-Male"):
+                    mock.patch.object(auto, "current_voice", return_value="hi-IN-MadhurNeural-Male"), \
+                    mock.patch.object(auto, "add_sound", side_effect=lambda folder, video, *a: (video, True, "")), \
+                    mock.patch.object(auto, "quality_check", return_value={"ok": True, "problems": []}):
                 auto.make_video("विषय")
         return calls, thumb
 

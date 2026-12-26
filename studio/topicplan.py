@@ -12,6 +12,8 @@ from . import common
 
 FILE = "state/topic_plans.json"
 MAX_PLANS = 200
+MAX_WORDS = {False: 220, True: 1800}
+SYMBOLS = re.compile("[#*_\U0001F000-\U0001FAFF\u2600-\u27BF]+")  # never read these aloud
 WORDS_PER_SECOND = 2.4  # only for the "about N seconds" estimate shown before the video exists
 TEXT_FIELDS = {"title": 100, "description": 600, "audience": 160, "category": 60,
                "voice_style": 160, "music": 160}
@@ -54,6 +56,7 @@ def prompt(topic, long, rules, english):
         f'"description": 2 to 3 sentence video description in {language}\n'
         '"audience": who the video is for, in simple Hinglish\n'
         '"category": one or two words\n'
+        '"tags": 5 to 8 short search tags, without the # sign\n'
         '"voice_style": how the voice should sound, in simple Hinglish\n'
         '"music": background music mood, in simple Hinglish\n'
         f'"scenes": {scenes} in order. Each is an object with:\n'
@@ -89,18 +92,21 @@ def _terms(value):
 
 def build(topic, long, data, english=False):
     """Check the model's answer and turn it into a plan. Raises ValueError when it is not usable."""
-    scenes = []
+    scenes, seen = [], set()
     for item in data.get("scenes") or []:
         if not isinstance(item, dict):
             continue
-        line = common.clean_line(item.get("line"), 900)
-        if not line:
+        line = common.clean_line(SYMBOLS.sub(" ", str(item.get("line") or "")), 900)
+        if not line or line in seen:  # a repeated line makes the video say the same thing twice
             continue
         scenes.append({"line": line, "visual": common.clean_line(item.get("visual"), 200),
                        "search": _terms(item.get("search"))})
+        seen.add(line)
     words = sum(len(s["line"].split()) for s in scenes)
     if len(scenes) < (8 if long else 3) or words < (500 if long else 50):
         raise ValueError("AI ki script adhoori hai")
+    if words > MAX_WORDS[bool(long)]:
+        raise ValueError("AI ki script bahut lambi hai")
     if not english and not any("\u0900" <= ch <= "\u097f" for s in scenes for ch in s["line"]):
         raise ValueError("Script Hindi mein nahi aayi")
     plan = {"topic": common.clean_line(topic, 200), "long": bool(long), "english": bool(english),
@@ -108,6 +114,9 @@ def build(topic, long, data, english=False):
     for name, limit in TEXT_FIELDS.items():
         plan[name] = common.clean_line(data.get(name), limit)
     plan["title"] = plan["title"].replace("<", "").replace(">", "").split(" #")[0] or plan["topic"][:100]
+    tags = data.get("tags") if isinstance(data.get("tags"), list) else []
+    tags = [" ".join(re.findall(r"[\w\u0900-\u097f]+", str(t)))[:30] for t in tags]
+    plan["tags"] = list(dict.fromkeys(t for t in tags if t))[:8]
     plan.update(scenes=scenes, words=words, seconds=round(words / WORDS_PER_SECOND),
                 script=("\n" if long else " ").join(s["line"] for s in scenes))
     return plan

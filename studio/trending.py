@@ -326,6 +326,45 @@ def use_topic(data):
     return {"ok": True, "count": len(lines)}
 
 
+def pick_best(_data=None):
+    """Let the script AI choose one safe trend and turn it into a lasting (not news) topic, then put it first."""
+    import auto
+
+    items = [i for i in get_trending({})["items"]
+             if not i["score"]["sensitive"] and i["score"]["misinfo_risk"] != "Higher"]
+    items.sort(key=lambda i: (i["score"]["suitability"], i["score"]["total"]), reverse=True)
+    if not items:
+        return {"ok": False, "error": "Abhi koi surakshit trending topic nahi mila."}
+    listed = "\n".join(f"{n}. {i['title']}" for n, i in enumerate(items[:15], 1))
+    used = "\n".join(auto.used_topics()[-30:]) or "-"
+    prompt = (
+        "You pick topics for a Hindi YouTube Shorts channel about technology and useful knowledge. From the "
+        "trending headlines below choose the ONE that can become an educational video that stays true over time. "
+        "Skip politics, crime, deaths, religion, celebrities and unconfirmed claims. Do not state any news fact.\n"
+        f"Headlines:\n{listed}\n\nAlready used topics:\n{used}\n\n"
+        'Reply with only JSON: {"index": headline number, "topic": "the video topic in Hindi, under 80 characters"} '
+        'or {"index": 0} if none is suitable.')
+    try:
+        reply = auto.llm_text(prompt)
+        data = json.loads(reply[reply.find("{"):reply.rfind("}") + 1])
+        number = int(data.get("index", 0))
+        topic = common.clean_line(data.get("topic"), 80)
+    except Exception as exc:
+        return {"ok": False, "error": f"AI se topic nahi chun paya ({type(exc).__name__}). Gemini key aur internet check karo."}
+    if not 1 <= number <= len(items[:15]) or len(topic) < 8 or SENSITIVE.search(topic) or topic in auto.used_topics():
+        return {"ok": False, "error": "Is waqt koi trend video ke layak nahi mila."}
+    use_topic({"title": topic})
+    return {"ok": True, "topic": topic, "trend": items[number - 1]["title"]}
+
+
+def auto_setting(data):
+    app, config = common.app_config()
+    if "on" in data:
+        app["auto_trending"] = bool(data.get("on"))
+        config.save_config()
+    return {"ok": True, "on": bool(app.get("auto_trending"))}
+
+
 def brief(data):
     """Short research note from the real headlines only (needs the Gemini key)."""
     app, _ = common.app_config()
@@ -358,5 +397,7 @@ def brief(data):
         return {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
 
 
-GET = {"/api/trending": get_trending, "/api/trending/verify": verify}
-POST = {"/api/trending/use": use_topic, "/api/trending/brief": brief}
+GET = {"/api/trending": get_trending, "/api/trending/verify": verify,
+       "/api/trending/setting": lambda _params: auto_setting({})}
+POST = {"/api/trending/use": use_topic, "/api/trending/brief": brief, "/api/trending/auto": pick_best,
+        "/api/trending/setting": auto_setting}

@@ -147,7 +147,8 @@ def music_current():
         volume = MUSIC_DEFAULT_VOLUME if raw in (None, "") else float(raw)
     except (TypeError, ValueError):
         volume = MUSIC_DEFAULT_VOLUME
-    return {"music": str(app.get("auto_music") or "random"), "volume": min(1.0, max(0.0, volume))}
+    return {"music": str(app.get("auto_music") or "random"), "volume": min(1.0, max(0.0, volume)),
+            "sfx": bool(app.get("auto_sfx", True))}
 
 
 def music_listing(_params):
@@ -172,6 +173,8 @@ def music_save(data):
     except (TypeError, ValueError):
         return {"ok": False, "error": "Music ki awaaz sahi nahi hai."}
     app["auto_music"], app["auto_music_volume"] = music, volume
+    if "sfx" in data:
+        app["auto_sfx"] = bool(data.get("sfx"))
     config.save_config()
     return {"ok": True}
 

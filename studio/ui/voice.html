@@ -1,7 +1,7 @@
 <section class="page" id="page-voice">
   <div class="card">
     <h2>Voice Studio</h2>
-    <p class="sub">Pehle sunke dekho, phir chuno. Chuni hui voice agle sabhi videos mein use hogi. Pitch (awaaz ki oonchai) aur alag-alag shabdon ka uchcharan abhi supported nahi hai: ye video engine sirf speed aur volume deta hai.</p>
+    <p class="sub">Pehle sunke dekho, phir chuno. Save ki hui voice agle sabhi videos mein use hogi; kuch save nahi kiya to male aur female voice topic ke hisaab se badalti hain. Pitch (awaaz ki oonchai) aur alag-alag shabdon ka uchcharan abhi supported nahi hai: ye video engine sirf speed aur volume deta hai.</p>
     <div class="row">
       <div><label class="f">Kya sunna hai</label>
         <div class="seg" id="vSrc"><button data-s="sample" class="on">Sample line</button><button data-s="script">Meri latest video script</button><button data-s="text">Apna text</button></div></div>
@@ -24,13 +24,14 @@
   </div>
   <div class="card">
     <h2>Background music</h2>
-    <p class="sub">Video mein awaaz ke peeche halka gaana. Phone app wali choice aur ye ek hi cheez hai: yahan save karoge to PC par wahi use hogi. Gaane app ke saath aate hain (free). Apna gaana <code>storage/bgm</code> folder mein rakho, wo bhi yahan dikhega. Copyright ki zimmedari aapki hai: kisi video par claim aaye to gaana badal do.</p>
+    <p class="sub">Video mein awaaz ke peeche halka gaana. Phone app wali choice aur ye ek hi cheez hai: yahan save karoge to PC par wahi use hogi. <b>Auto</b>: <code>storage/bgm</code> folder mein aapke gaane hain to wo baari-baari lagte hain, warna app khud halka music banati hai (isme copyright claim ka khatra nahi). Bolte waqt music apne aap dheema hota hai. App ke saath aaye purane gaanon ka license check nahi hua hai; wo tabhi lagte hain jab aap naam se chuno.</p>
     <div class="row">
-      <div><label class="f">Music</label><div class="seg" id="mMode"><button data-m="random" class="on">Random</button><button data-m="none">Koi music nahi</button><button data-m="song">Gaana chuno</button></div></div>
+      <div><label class="f">Music</label><div class="seg" id="mMode"><button data-m="random" class="on">Auto</button><button data-m="none">Koi music nahi</button><button data-m="song">Gaana chuno</button></div></div>
       <div class="grow"></div>
       <div><span class="muted">Abhi chuni hui:</span> <b id="mNow"></b></div>
     </div>
     <div style="margin-top:12px" id="mVolBox"><label class="f" for="mVol">Music ki awaaz: <span id="mVolV"></span></label><input type="range" id="mVol" min="0.05" max="0.5" step="0.05" value="0.15" style="width:100%"></div>
+    <label class="chk" style="margin-top:10px"><input type="checkbox" id="mSfx" checked> Scene badalte waqt halki sound</label>
     <div id="mSongs" class="grid g3" hidden></div>
     <audio id="mPlayer" controls hidden style="width:100%;margin-top:10px"></audio>
     <div class="savebar"><button class="btn pri" id="mSave">Music save karo</button><span class="muted" id="mNote"></span></div>

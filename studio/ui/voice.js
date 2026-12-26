@@ -29,18 +29,18 @@
     if(r.ok){ toast("Voice save ho gayi: "+labelOf(sel),"ok"); $("#vNote").textContent="Save ho gayi."; load(); } else toast(r.error||"Save nahi hui","bad"); };
   /* ---- background music ---- */
   let M=null, mSel="random", mMode="random";
-  function mLabel(){ return mSel==="none"?"Koi music nahi":(mSel==="random"?"Random":mSel)+" · awaaz "+Math.round(($("#mVol").value||0.15)*100)+"%"; }
+  function mLabel(){ return mSel==="none"?"Koi music nahi":(mSel==="random"?"Auto":mSel)+" · awaaz "+Math.round(($("#mVol").value||0.15)*100)+"%"; }
   function mDraw(){ if(!M) return; $("#mNow").textContent=mLabel(); $("#mVolBox").hidden=mSel==="none"; $("#mVolV").textContent=Math.round($("#mVol").value*100)+"%";
     $$("#mMode button").forEach(b=>b.classList.toggle("on",b.dataset.m===mMode));
     $("#mSongs").hidden=mMode!=="song";
     $("#mSongs").innerHTML=M.songs.map(n=>`<div class="vcard" style="padding:12px;gap:6px"><div class="row" style="justify-content:space-between"><b>${esc(n)}</b>${n===mSel?'<span class="badge ok">Chuna hua</span>':''}</div><div class="row"><button class="btn sm" data-msong="${esc(n)}">▶ Suno</button><button class="btn sm" data-mpick="${esc(n)}">Ye chuno</button></div></div>`).join(""); }
-  async function mLoad(){ try{ M=await api("/api/music"); mSel=M.current.music; mMode=mSel==="none"?"none":(mSel==="random"?"random":"song"); $("#mVol").value=M.current.volume||0.15; mDraw(); }catch(e){ $("#mNow").textContent="Music list nahi mili: "+(e.message||e); } }
+  async function mLoad(){ try{ M=await api("/api/music"); mSel=M.current.music; mMode=mSel==="none"?"none":(mSel==="random"?"random":"song"); $("#mVol").value=M.current.volume||0.15; $("#mSfx").checked=M.current.sfx!==false; mDraw(); }catch(e){ $("#mNow").textContent="Music list nahi mili: "+(e.message||e); } }
   $("#mMode").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return; mMode=b.dataset.m; if(mMode!=="song") mSel=mMode; else if(mSel==="none"||mSel==="random") mSel=M&&M.songs[0]||"random"; mDraw(); });
   $("#mVol").oninput=mDraw;
   $("#mSongs").addEventListener("click",async e=>{ const p=e.target.closest("[data-msong]"), k=e.target.closest("[data-mpick]");
     if(k){ mSel=k.dataset.mpick; mDraw(); }
     if(p){ const pl=$("#mPlayer"); pl.hidden=false; pl.src="/api/music/file?name="+encodeURIComponent(p.dataset.msong); pl.volume=Math.min(1,Math.max(0.05,$("#mVol").value*3)); try{ await pl.play(); }catch(x){} } });
-  $("#mSave").onclick=async()=>{ const r=await api("/api/music/save",{music:mSel,volume:$("#mVol").value});
+  $("#mSave").onclick=async()=>{ const r=await api("/api/music/save",{music:mSel,volume:$("#mVol").value,sfx:$("#mSfx").checked});
     if(r.ok){ toast("Music save ho gaya","ok"); $("#mNote").textContent="Save ho gaya. Agle video se lagega."; mLoad(); } else toast(r.error||"Save nahi hua","bad"); };
   function revo(){ const vs=(typeof S!=="undefined"&&S&&S.videos)?S.videos.slice(0,6):[]; $("#vRevo").innerHTML=vs.length?vs.map(v=>`<div class="check"><div><b>${esc(v.topic)}</b><small>${esc(when(v.time))}</small></div><button class="btn sm" style="margin-left:auto" data-revoice="${esc(v.id)}">Chuni hui voice se dobara banao</button></div>`).join(""):'<div class="empty"><b>Abhi koi video nahi</b>Pehle ek video banao.</div>'; }
   $("#vRevo").addEventListener("click",async e=>{ const b=e.target.closest("[data-revoice]"); if(!b) return;

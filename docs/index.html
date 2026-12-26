@@ -466,14 +466,14 @@ $("#vList").onclick=async e=>{
 /* ---- MUSIC ---- */
 const SONGS=[...Array(30).keys()].filter(n=>n!==26).map(n=>"output"+String(n).padStart(3,"0")+".mp3");
 function songLabel(f){ return "Gaana "+(parseInt(f.slice(6,9),10)+1); }
-function musicName(){ return opts.music==="none"?"Koi nahi":(SONGS.includes(opts.music)?songLabel(opts.music):"Random")+" ("+Math.round(opts.mvol*100)+"%)"; }
+function musicName(){ return opts.music==="none"?"Koi nahi":(SONGS.includes(opts.music)?songLabel(opts.music):"Auto")+" ("+Math.round(opts.mvol*100)+"%)"; }
 const SONG_URL=f=>`https://raw.githubusercontent.com/${OWNER}/${REPO}/${REF}/resource/songs/${f}`;
 let mOpen=false, mAudio=null;
 function renderMusic(){
   const mode=opts.music==="none"?"none":(SONGS.includes(opts.music)||mOpen?"song":"random");
   $("#mCur").textContent=musicName(); $("#mVol").value=opts.mvol; $("#mVolTxt").textContent=Math.round(opts.mvol*100)+"%";
   $("#mVolBox").hidden=mode==="none";
-  $("#mModes").innerHTML=[["random","Random"],["none","Koi music nahi"],["song","Gaana chuno"]].map(([k,t])=>`<span class="chip ${k===mode?"on":""}" data-mm="${k}">${t}</span>`).join("");
+  $("#mModes").innerHTML=[["random","Auto"],["none","Koi music nahi"],["song","Gaana chuno"]].map(([k,t])=>`<span class="chip ${k===mode?"on":""}" data-mm="${k}">${t}</span>`).join("");
   $("#mList").hidden=!(mOpen||mode==="song");
   $("#mList").innerHTML=SONGS.map(f=>`<div class="row"><div><b>${songLabel(f)}</b>${f===opts.music?' <span class="pill ok">Chuna hua</span>':""}</div>
     <div style="display:flex;gap:6px"><button class="btn s" data-msong="${f}">▶ Suno</button><button class="btn s ${f===opts.music?"on":""}" data-mpick="${f}">${f===opts.music?"✓":"Chuno"}</button></div></div>`).join("");
